@@ -30,6 +30,7 @@ function rowToProfile(row) {
     autoRead: row.auto_read,
     levels: { math: row.level_math, reading: row.level_reading },
     savingsGoal: row.savings_goal,
+    weeklyAllowanceCents: row.weekly_allowance_cents == null ? null : row.weekly_allowance_cents,
     createdAt: row.created_at,
   };
 }
@@ -54,6 +55,7 @@ function patchToRow(patch) {
     if ('reading' in patch.levels) row.level_reading = patch.levels.reading;
   }
   if ('savingsGoal' in patch) row.savings_goal = patch.savingsGoal;
+  if ('weeklyAllowanceCents' in patch) row.weekly_allowance_cents = patch.weeklyAllowanceCents;
   return row;
 }
 

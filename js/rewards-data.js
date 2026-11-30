@@ -215,15 +215,19 @@ function boughtWithinLimit(profileId, item) {
   });
 }
 
-function requestPurchase(profileId, item) {
-  if (spendableCoins(profileId) < item.price || boughtWithinLimit(profileId, item)) return null;
+// coinsPrice: the coin price the kid was just shown (see coinsForDollarPrice() in js/coins.js) --
+// passed in rather than read off item.dollarPriceCents here, so what gets charged is exactly what
+// he saw on the buy-confirm screen a moment ago, even if a grown-up changes the real-world price or
+// his allowance in between.
+function requestPurchase(profileId, item, coinsPrice) {
+  if (coinsPrice == null || spendableCoins(profileId) < coinsPrice || boughtWithinLimit(profileId, item)) return null;
   const familyId = ParentAuth.getFamilyId();
   const req = {
     id: crypto.randomUUID(),
     itemId: item.id,
     name: item.name,
     picture: item.picture,
-    price: item.price, // the price he saw, even if parents change it later
+    price: coinsPrice,
     status: 'waiting',
     at: new Date().toISOString(),
   };
@@ -272,16 +276,19 @@ function markRequestDeclined(profileId, requestId) {
 }
 
 // ---------- savings goal ----------
-// Kept on the profile as a copy of the item, so it still shows if the item is later removed.
+// Kept on the profile as a copy of the item (its real-world price, not a coin number), so it
+// still shows if the item is later removed, and so its coin price keeps recomputing live off
+// whatever this kid's allowance rate is right now rather than freezing at the moment it was set.
 function getSavingsGoal(profile) {
   const g = profile.savingsGoal;
   if (!g) return null;
   const live = getSettings().store.find((i) => i.id === g.itemId);
-  return live ? { itemId: live.id, name: live.name, picture: live.picture, price: live.price, available: true } : { ...g, available: false };
+  if (live) return { itemId: live.id, name: live.name, picture: live.picture, price: coinsForDollarPrice(live.dollarPriceCents, profile), available: true };
+  return { ...g, price: coinsForDollarPrice(g.dollarPriceCents, profile), available: false };
 }
 
 function setSavingsGoal(profileId, item) {
-  updateProfile(profileId, { savingsGoal: item ? { itemId: item.id, name: item.name, picture: item.picture, price: item.price } : null });
+  updateProfile(profileId, { savingsGoal: item ? { itemId: item.id, name: item.name, picture: item.picture, dollarPriceCents: item.dollarPriceCents } : null });
 }
 
 // The Supabase rows are removed automatically (kid_id has ON DELETE CASCADE from the kids table)

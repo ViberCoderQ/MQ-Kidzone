@@ -93,6 +93,31 @@ function overallDailyLimit() {
   return Object.values(getCoinRules().sections).reduce((sum, s) => sum + (s.dailyLimit || 0), 0);
 }
 
+// ---------- allowance -> coin value (admin-only; kids never see a dollar amount) ----------
+// The most a kid could earn in a week if he hit every section's daily limit every day.
+function weeklyEarnableCoins() {
+  return overallDailyLimit() * 7;
+}
+
+// What one coin is worth in cents for this kid, based on his own weekly allowance spread across
+// everything he could earn in a week. Null (not some fallback number) when there's nothing to
+// divide by yet -- no allowance set for him, or the family hasn't set up any way to earn coins --
+// so callers know to treat his store as "not priced yet" rather than showing a made-up rate.
+function centsPerCoin(profile) {
+  const cents = profile && profile.weeklyAllowanceCents;
+  if (!cents) return null;
+  const coinsPerWeek = weeklyEarnableCoins();
+  return coinsPerWeek > 0 ? cents / coinsPerWeek : null;
+}
+
+// A store item's real-world price (in cents) converted to coins for this specific kid. Null if
+// there's no rate for him yet (see centsPerCoin) or the item itself has no real-world price set.
+function coinsForDollarPrice(dollarPriceCents, profile) {
+  if (!dollarPriceCents) return null;
+  const rate = centsPerCoin(profile);
+  return rate ? Math.max(1, Math.round(dollarPriceCents / rate)) : null;
+}
+
 // Pays coins for one finished thing in a section, respecting that section's daily limit and the
 // overall one. Returns { amount, status }: status is 'paid', 'partial' (paid less than usual
 // because the limit was nearly reached) or 'limit' (nothing left to earn today).

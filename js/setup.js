@@ -197,7 +197,8 @@ const Setup = (() => {
       const row = document.createElement('button');
       row.type = 'button';
       row.className = 'setup-row';
-      row.innerHTML = `${pictureHtml(item.picture, 'pic-md')}<span class="setup-row-text"><span class="setup-row-name">${esc(item.name)}</span><span class="setup-row-meta">${esc(describe(item))}</span></span><span class="setup-row-coins">🪙 ${kind === 'chores' ? item.coins : item.price}</span><span class="parent-kid-more">›</span>`;
+      const badge = kind === 'chores' ? `🪙 ${item.coins}` : storeItemPriceBadge(item);
+      row.innerHTML = `${pictureHtml(item.picture, 'pic-md')}<span class="setup-row-text"><span class="setup-row-name">${esc(item.name)}</span><span class="setup-row-meta">${esc(describe(item))}</span></span><span class="setup-row-coins">${esc(badge)}</span><span class="parent-kid-more">›</span>`;
       row.addEventListener('click', () => openEditor(kind, item));
       container.appendChild(row);
     });
@@ -207,32 +208,80 @@ const Setup = (() => {
     renderList($('setup-chore-list'), getSettings().chores, (c) => `${whoText(c)} · ${daysText(c)}`, 'chores');
   }
   function renderStore() {
-    renderList($('setup-store-list'), getSettings().store, (i) => limitText(i), 'store');
+    renderList($('setup-store-list'), getSettings().store, (i) => `${limitText(i)} · ${storeItemCoinsText(i)}`, 'store');
+  }
+
+  // Real-world price, admin-facing only -- the dollar amount itself is never shown to a kid.
+  function storeItemPriceBadge(item) {
+    return item.dollarPriceCents ? `$${(item.dollarPriceCents / 100).toFixed(2)}` : '⚠️ Needs a price';
+  }
+
+  // Since the same item costs different coins for different kids (each has his own allowance
+  // rate), show every kid's conversion here rather than picking just one to display.
+  function storeItemCoinsText(item) {
+    if (!item.dollarPriceCents) return 'Open to set a real-world price';
+    const kids = loadProfiles();
+    if (!kids.length) return 'Add a kid to see coin prices';
+    return kids.map((k) => {
+      const c = coinsForDollarPrice(item.dollarPriceCents, k);
+      if (c == null) return `${k.name}: no allowance set`;
+      const weeks = weeksToSaveText(c, k);
+      return weeks ? `${k.name} 🪙${c} (${weeks})` : `${k.name} 🪙${c}`;
+    }).join(' · ');
+  }
+
+  // How long this would take a kid to save up for, counting what he's already got saved toward
+  // it -- same "could earn every section's daily limit every day" pace as the allowance rate
+  // itself (see weeklyEarnableCoins() in js/coins.js), so it stays consistent with the coin price
+  // shown next to it. Admin-only, like everything else on this screen -- a kid never sees this.
+  function weeksToSaveText(coinsPrice, kid) {
+    const weeklyRate = weeklyEarnableCoins();
+    if (weeklyRate <= 0) return null;
+    const remaining = Math.max(0, coinsPrice - spendableCoins(kid.id));
+    if (remaining <= 0) return 'ready now';
+    const weeks = Math.ceil(remaining / weeklyRate);
+    return `~${weeks} wk${weeks === 1 ? '' : 's'} to save`;
   }
 
   $('setup-add-chore-btn').addEventListener('click', () => openEditor('chores', null));
   $('setup-add-store-btn').addEventListener('click', () => openEditor('store', null));
+  $('setup-item-amount').addEventListener('input', () => {
+    if (editing && editing.kind === 'store') renderItemCoinsPreview();
+  });
 
   // ---------- item editor ----------
   function openEditor(kind, item) {
     const isNew = !item;
     const base = item ? clone(item) : (kind === 'chores'
       ? { name: '', picture: { type: 'emoji', value: '⭐' }, coins: 2, kids: [], days: [] }
-      : { name: '', picture: { type: 'emoji', value: '🎁' }, price: 20, limit: null, category: null });
+      : { name: '', picture: { type: 'emoji', value: '🎁' }, dollarPriceCents: null, limit: null, category: null });
     editing = { kind, item: base, original: item, isNew };
     editPicture = base.picture;
 
     $('setup-item-title').textContent = `${isNew ? 'New' : 'Edit'} ${kind === 'chores' ? 'chore' : 'store item'}`;
     $('setup-item-name').value = base.name;
     $('setup-item-name').placeholder = kind === 'chores' ? 'e.g. Brush teeth' : 'e.g. Ice cream';
-    $('setup-item-amount-label').textContent = kind === 'chores' ? 'Coins earned' : 'Price in coins';
-    $('setup-item-amount').value = kind === 'chores' ? base.coins : base.price;
+    const amountInput = $('setup-item-amount');
+    if (kind === 'chores') {
+      $('setup-item-amount-label').textContent = 'Coins earned';
+      amountInput.step = '1';
+      amountInput.max = '999';
+      amountInput.inputMode = 'numeric';
+      amountInput.value = base.coins;
+    } else {
+      $('setup-item-amount-label').textContent = 'Real-world price ($) -- you set this, the app works out the coins';
+      amountInput.step = '0.01';
+      amountInput.max = '9999';
+      amountInput.inputMode = 'decimal';
+      amountInput.value = base.dollarPriceCents != null ? (base.dollarPriceCents / 100).toFixed(2) : '';
+    }
     $('setup-item-kids-field').classList.toggle('hidden', kind !== 'chores');
     $('setup-item-days-field').classList.toggle('hidden', kind !== 'chores');
     $('setup-item-limit-field').classList.toggle('hidden', kind !== 'store');
     $('setup-item-limit').value = base.limit || '';
     $('setup-item-category-field').classList.toggle('hidden', kind !== 'store');
-    if (kind === 'store') renderCategoryOptions(base.category);
+    $('setup-item-coins-field').classList.toggle('hidden', kind !== 'store');
+    if (kind === 'store') { renderCategoryOptions(base.category); renderItemCoinsPreview(); }
     $('setup-item-delete-btn').classList.toggle('hidden', isNew);
     if (kind === 'chores') { renderKidChips(); renderDayChips(); }
     renderPicturePicker();
@@ -266,6 +315,25 @@ const Setup = (() => {
   // not be assigned to a pill anymore, e.g. if a grown-up reassigned pills after the fact) -- kept
   // as a selected-but-otherwise-ordinary option so opening the editor again doesn't silently
   // blank it out.
+  // Live preview as the admin types a real-world price -- shows each kid's coin cost, since the
+  // same item costs different coins for different kids depending on each one's allowance rate.
+  // Admin-only context (this whole editor), so a dollar amount being visible here is fine even
+  // though kids never see one anywhere in the app themselves.
+  function renderItemCoinsPreview() {
+    const box = $('setup-item-coins-preview');
+    const dollars = Number($('setup-item-amount').value);
+    const cents = Number.isFinite(dollars) && dollars > 0 ? Math.round(dollars * 100) : null;
+    if (!cents) { box.textContent = 'Type a price above to see what it costs in coins.'; return; }
+    const kids = loadProfiles();
+    if (!kids.length) { box.textContent = 'Add a kid in the Grown-ups area to see coin prices.'; return; }
+    box.innerHTML = kids.map((k) => {
+      const c = coinsForDollarPrice(cents, k);
+      if (c == null) return `${esc(k.name)}: no allowance set yet (Coins tab)`;
+      const weeks = weeksToSaveText(c, k);
+      return weeks ? `${esc(k.name)}: 🪙 ${c} (${weeks})` : `${esc(k.name)}: 🪙 ${c}`;
+    }).join('<br>');
+  }
+
   function renderCategoryOptions(current) {
     const assigned = getSettings().storePillCategories || {};
     const active = [...new Set(Object.values(assigned).filter(Boolean))];
@@ -680,17 +748,28 @@ const Setup = (() => {
   $('setup-item-done-btn').addEventListener('click', async () => {
     const name = $('setup-item-name').value.trim();
     if (!name) { $('setup-item-name').focus(); return; }
-    const amount = Math.round(Number($('setup-item-amount').value));
-    if (!Number.isFinite(amount) || amount < 0 || amount > 999) {
-      alert('Please enter a number of coins from 0 to 999.');
-      $('setup-item-amount').focus();
-      return;
-    }
     const item = editing.item;
+    if (editing.kind === 'chores') {
+      const amount = Math.round(Number($('setup-item-amount').value));
+      if (!Number.isFinite(amount) || amount < 0 || amount > 999) {
+        alert('Please enter a number of coins from 0 to 999.');
+        $('setup-item-amount').focus();
+        return;
+      }
+      item.coins = amount;
+    } else {
+      const dollars = Number($('setup-item-amount').value);
+      if (!Number.isFinite(dollars) || dollars <= 0 || dollars > 9999) {
+        alert('Please enter the real-world price of this item, in dollars.');
+        $('setup-item-amount').focus();
+        return;
+      }
+      item.dollarPriceCents = Math.round(dollars * 100);
+      item.limit = $('setup-item-limit').value || null;
+      item.category = $('setup-item-category').value || null;
+    }
     item.name = name;
     item.picture = editPicture;
-    if (editing.kind === 'chores') item.coins = amount;
-    else { item.price = amount; item.limit = $('setup-item-limit').value || null; item.category = $('setup-item-category').value || null; }
 
     const btn = $('setup-item-done-btn');
     btn.disabled = true;
@@ -772,6 +851,7 @@ const Setup = (() => {
           if (Number.isFinite(v) && v >= 0 && v <= 999) {
             sections[id][key] = v;
             renderOverall();
+            refreshAllowanceSummaryIfAny();
             scheduleCoinSave();
           }
         });
@@ -781,12 +861,95 @@ const Setup = (() => {
       box.appendChild(card);
     });
     renderOverall();
+    renderAllowance();
   }
 
   function renderOverall() {
     const total = Object.values(getSettings().coinRules.sections).reduce((s, r) => s + (r.dailyLimit || 0), 0);
     $('setup-overall').innerHTML = `Overall daily limit: <strong>${total} coins</strong>`;
   }
+
+  // ---------- allowance (admin-only; a kid is never shown a dollar amount anywhere) ----------
+  // Which kid's allowance is currently showing in the Coins tab -- picked with a chip row, same
+  // pattern as the chore "For" kid-targeting chips above.
+  let selectedAllowanceKidId = null;
+  let allowanceSaveTimer = null;
+
+  function renderAllowanceKidChips() {
+    const box = $('setup-allowance-kids');
+    box.innerHTML = '';
+    const kids = loadProfiles();
+    if (!selectedAllowanceKidId || !kids.some((k) => k.id === selectedAllowanceKidId)) {
+      selectedAllowanceKidId = kids[0] ? kids[0].id : null;
+    }
+    kids.forEach((k) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'setup-chip' + (k.id === selectedAllowanceKidId ? ' on' : '');
+      b.textContent = k.name;
+      b.addEventListener('click', () => { selectedAllowanceKidId = k.id; renderAllowance(); });
+      box.appendChild(b);
+    });
+    if (!kids.length) {
+      const note = document.createElement('span');
+      note.className = 'parent-card-note';
+      note.textContent = 'Add a kid in the Grown-ups area first.';
+      box.appendChild(note);
+    }
+  }
+
+  function renderAllowanceSummary(kid) {
+    const summary = $('setup-allowance-summary');
+    const dailyCoins = overallDailyLimit();
+    const rate = centsPerCoin(kid);
+    if (!kid.weeklyAllowanceCents) {
+      summary.textContent = dailyCoins > 0
+        ? `${kid.name} can earn up to ${dailyCoins} coins a day (${dailyCoins * 7} a week) from the sections above -- type a weekly allowance to turn that into a coin value.`
+        : `Set at least one section's daily limit above first, so there's something to spread the allowance across.`;
+    } else if (!rate) {
+      summary.textContent = `${kid.name} can't earn any coins yet -- set a daily limit above first.`;
+    } else {
+      summary.innerHTML = `Each coin is worth <strong>$${(rate / 100).toFixed(2)}</strong> for ${esc(kid.name)} -- up to $${((dailyCoins * rate) / 100).toFixed(2)}/day, $${(kid.weeklyAllowanceCents / 100).toFixed(2)}/week.`;
+    }
+  }
+
+  function refreshAllowanceSummaryIfAny() {
+    const kid = loadProfiles().find((k) => k.id === selectedAllowanceKidId);
+    if (kid) renderAllowanceSummary(kid);
+  }
+
+  function renderAllowance() {
+    renderAllowanceKidChips();
+    const kid = loadProfiles().find((k) => k.id === selectedAllowanceKidId);
+    const input = $('setup-allowance-amount');
+    if (!kid) {
+      input.value = '';
+      input.disabled = true;
+      $('setup-allowance-summary').textContent = '';
+      return;
+    }
+    input.disabled = false;
+    input.value = kid.weeklyAllowanceCents != null ? (kid.weeklyAllowanceCents / 100).toFixed(2) : '';
+    renderAllowanceSummary(kid);
+  }
+
+  function scheduleAllowanceSave(kidId, cents) {
+    clearTimeout(allowanceSaveTimer);
+    setStatus('Saving...');
+    allowanceSaveTimer = setTimeout(() => {
+      const kid = updateProfile(kidId, { weeklyAllowanceCents: cents });
+      setStatus('✅ Saved', 'ok');
+      if (kid) renderAllowanceSummary(kid);
+      renderStore(); // the per-kid coin breakdown in the store list depends on this kid's rate
+    }, 700);
+  }
+
+  $('setup-allowance-amount').addEventListener('input', () => {
+    if (!selectedAllowanceKidId) return;
+    const dollars = Number($('setup-allowance-amount').value);
+    const cents = Number.isFinite(dollars) && dollars >= 0 ? Math.round(dollars * 100) : null;
+    scheduleAllowanceSave(selectedAllowanceKidId, cents);
+  });
 
   // Suggests limits from the store's prices: a typical (middle-priced) item should take about
   // the chosen number of days of full earning.

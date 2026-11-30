@@ -32,12 +32,15 @@ const RewardPill = (() => {
     return { cost, remaining, percent, status, progressCoins: Math.min(balance, cost) };
   }
 
-  // item: a store settings entry { id, name, price, picture, limit }. childCoins: the kid's
-  // current spendable balance. onSelect(item): called when the status button is tapped --
-  // always, regardless of status, same as the handoff (the existing buy-confirm overlay already
-  // handles "can't afford it" and "already bought today/this week").
-  function render(item, childCoins, onSelect) {
-    const { cost, remaining, percent, status, progressCoins } = progress(item.price, childCoins);
+  // item: a store settings entry { id, name, dollarPriceCents, picture, limit }. childCoins: the
+  // kid's current spendable balance. coinCost: this item's coin price for this specific kid
+  // (coinsForDollarPrice() in js/coins.js) -- passed in rather than read off the item itself, since
+  // the same item costs different coins for different kids depending on each one's allowance.
+  // onSelect(item): called when the status button is tapped -- always, regardless of status, same
+  // as the handoff (the existing buy-confirm overlay already handles "can't afford it" and
+  // "already bought today/this week").
+  function render(item, childCoins, onSelect, coinCost) {
+    const { cost, remaining, percent, status, progressCoins } = progress(coinCost, childCoins);
     const isReady = status === 'ready';
 
     const pill = document.createElement('div');

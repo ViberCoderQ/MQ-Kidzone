@@ -963,6 +963,16 @@
         <p class="parent-card-note">Each section has its own daily limit. The overall daily limit is those added together.</p>
         <div class="setup-coins" id="setup-coins"></div>
         <div class="setup-overall" id="setup-overall"></div>
+        <div class="setup-allowance">
+          <h3 class="parent-card-title">Weekly allowance</h3>
+          <p class="parent-card-note">What each coin is worth in real money, for this kid -- used to turn a store item's
+            real-world price into a coin price. This is for you only; your kids never see a dollar amount anywhere.</p>
+          <div class="setup-chips" id="setup-allowance-kids"></div>
+          <label class="setup-field-inline">Weekly allowance ($)
+            <input type="number" inputmode="decimal" min="0" max="999" step="0.01" id="setup-allowance-amount" class="name-input small-input" />
+          </label>
+          <p class="parent-card-note" id="setup-allowance-summary"></p>
+        </div>
         <div class="setup-suggest">
           <h3 class="parent-card-title">Suggest values from store prices</h3>
           <label class="setup-field-inline">How many days of earning should a typical store item take?
@@ -1027,6 +1037,13 @@
       <label class="setup-field" id="setup-item-category-field">Which Reward Shop category?
         <select id="setup-item-category" class="name-input small-input"></select>
       </label>
+
+      <!-- Admin-only preview: this item's price is entered in real dollars (above), then this
+           shows what that works out to in coins for each kid, since each kid's allowance gives
+           him a different rate. Kids never see any of this, only the resulting coin price. -->
+      <div class="setup-field" id="setup-item-coins-field">In coins
+        <p class="parent-card-note" id="setup-item-coins-preview"></p>
+      </div>
 
       <div class="overlay-actions">
         <button type="button" class="big-btn danger-btn" id="setup-item-delete-btn">Delete</button>
@@ -1511,10 +1528,10 @@
   <script src="js/store.js?v=159"></script>
   <script src="js/voice.js?v=159"></script>
   <script src="js/parent-pin.js?v=159"></script>
-  <script src="js/settings.js?v=160"></script>
-  <script src="js/coins.js?v=159"></script>
-  <script src="js/rewards-data.js?v=160"></script>
-  <script src="js/profiles.js?v=162"></script>
+  <script src="js/settings.js?v=161"></script>
+  <script src="js/coins.js?v=160"></script>
+  <script src="js/rewards-data.js?v=161"></script>
+  <script src="js/profiles.js?v=163"></script>
   <script src="js/templates.js?v=159"></script>
   <script src="js/raster-art.js?v=159"></script>
   <script src="js/styluses.js?v=159"></script>
@@ -1538,9 +1555,9 @@
   <script src="js/memory-match-game.js?v=160"></script>
   <script src="js/spot-the-difference-levels.js?v=1"></script>
   <script src="js/spot-the-difference.js?v=1"></script>
-  <script src="js/setup.js?v=162"></script>
-  <script src="js/reward-pill.js?v=3"></script>
-  <script src="js/kid-rewards.js?v=181"></script>
+  <script src="js/setup.js?v=163"></script>
+  <script src="js/reward-pill.js?v=4"></script>
+  <script src="js/kid-rewards.js?v=182"></script>
   <script src="js/reward-shop.js?v=1"></script>
   <script src="js/pig-clerk.js?v=6"></script>
   <script src="js/asset-preloader.js?v=1"></script>

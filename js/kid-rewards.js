@@ -341,6 +341,7 @@ const KidRewards = (() => {
 
   // ================= Store =================
   let buying = null;
+  let buyingCoinCost = null; // this kid's coin price for `buying`, locked in when the buy overlay opened
   // Which category pill was tapped to get here -- renderStore() filters by this. Set once per
   // openStoreItems() call and left alone across the re-renders triggered by a purchase confirm/
   // cancel below, so the list doesn't silently jump back to "every item" mid-flow.
@@ -495,37 +496,47 @@ const KidRewards = (() => {
     grid.innerHTML = '';
     // An item with no category of its own shows up under every pill (never silently disappears
     // just because this feature shipped); otherwise it only shows under the pill it matches.
-    const items = getSettings().store.filter((i) => !i.category || i.category === currentStoreCategory);
+    // Items with no coin price for this kid yet -- no real-world price set in Setup, or no
+    // allowance set for him yet -- just don't show up here at all, rather than displaying a
+    // broken/blank cost.
+    const items = getSettings().store
+      .filter((i) => !i.category || i.category === currentStoreCategory)
+      .map((i) => ({ item: i, coinCost: coinsForDollarPrice(i.dollarPriceCents, profile) }))
+      .filter(({ coinCost }) => coinCost != null);
     $('store-empty').classList.toggle('hidden', items.length > 0);
-    items.forEach((item) => {
-      const pill = RewardPill.render(item, spendable, (selected) => openBuy(selected));
-      pill.appendChild(Voice.button(`${item.name}. ${coins(item.price)}.`, 'corner'));
+    items.forEach(({ item, coinCost }) => {
+      const pill = RewardPill.render(item, spendable, (selected) => openBuy(selected, coinCost), coinCost);
+      pill.appendChild(Voice.button(`${item.name}. ${coins(coinCost)}.`, 'corner'));
       grid.appendChild(pill);
       RewardPill.fitDescription(pill); // needs real layout, so only after it's in the live DOM
     });
   }
 
-  function openBuy(item) {
+  function openBuy(item, coinCost) {
     buying = item;
+    buyingCoinCost = coinCost;
     $('buy-pic').innerHTML = pictureHtml(item.picture, 'pic-xxl');
     $('buy-name').textContent = item.name;
-    $('buy-price').textContent = `🪙 ${item.price}`;
+    $('buy-price').textContent = `🪙 ${coinCost}`;
     $('buy-overlay').classList.remove('hidden');
-    Voice.speak(`Do you want to buy ${item.name} for ${coins(item.price)}?`);
+    Voice.speak(`Do you want to buy ${item.name} for ${coins(coinCost)}?`);
   }
 
   $('buy-no-btn').addEventListener('click', () => {
     buying = null;
+    buyingCoinCost = null;
     $('buy-overlay').classList.add('hidden');
   });
 
   $('buy-yes-btn').addEventListener('click', () => {
     const profile = me();
     const item = buying;
+    const coinCost = buyingCoinCost;
     $('buy-overlay').classList.add('hidden');
     buying = null;
+    buyingCoinCost = null;
     if (!profile || !item) return;
-    const req = requestPurchase(profile.id, item);
+    const req = requestPurchase(profile.id, item, coinCost);
     if (!req) {
       Voice.speak("Hmm, you can't buy that right now.");
       renderStore();
