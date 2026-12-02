@@ -49,7 +49,7 @@
   <link rel="stylesheet" href="home-overlay.css?v=26" />
   <link rel="stylesheet" href="store-intro.css?v=2" />
   <link rel="stylesheet" href="store-items.css?v=12" />
-  <link rel="stylesheet" href="all-kids-dashboard.css?v=3" />
+  <link rel="stylesheet" href="all-kids-dashboard.css?v=4" />
 </head>
 <body>
 
@@ -114,9 +114,9 @@
   </section>
 
   <!-- ================= All Kids Chores dashboard: read-only overview of every child's chores/
-       coins for the day (Grown-up or any kid can open it from Home); see js/all-kids-dashboard.js
-       and all-kids-dashboard.css. Nothing here writes a chore/coin change -- audio and Home are
-       the only interactive bits. ================= -->
+       coins for the day; PIN-gated to open (js/app.js's parent-PIN pad) since tapping a chore
+       here marks it straight to approved -- see js/all-kids-dashboard.js and
+       all-kids-dashboard.css. -->
   <section id="all-kids-screen" class="screen">
     <main class="stage desktop">
       <header>
@@ -124,13 +124,7 @@
         <img class="title" src="assets/dashboard/wooden-header.png" alt="Kid Zone" />
         <div class="titletext">Today's Chores</div>
         <div class="all">All Kids</div>
-        <!-- Locked (default): tapping a chore works the same as the kid's own Chores screen --
-             marks it waiting for a grown-up, nothing more. Unlocked (parent PIN): tapping a chore
-             marks it straight to completed (for a parent standing right there watching it
-             happen), and tapping an already-completed one undoes it. Auto-relocks on Home. -->
-        <button type="button" class="lock" id="all-kids-lock" aria-label="Unlock to mark chores complete yourself">🔒</button>
       </header>
-      <div class="admin-banner hidden" id="all-kids-admin-banner">Unlocked -- tapping a chore marks it done</div>
       <div class="panels"></div>
       <div class="dashboard-message" role="status"></div>
     </main>
@@ -1529,9 +1523,10 @@
   <script src="js/voice.js?v=159"></script>
   <script src="js/parent-pin.js?v=159"></script>
   <script src="js/settings.js?v=161"></script>
-  <script src="js/coins.js?v=160"></script>
-  <script src="js/rewards-data.js?v=161"></script>
-  <script src="js/profiles.js?v=163"></script>
+  <script src="js/coins.js?v=163"></script>
+  <script src="js/rewards-data.js?v=162"></script>
+  <script src="js/profiles.js?v=164"></script>
+  <script src="js/guitar-progress.js?v=1"></script>
   <script src="js/templates.js?v=159"></script>
   <script src="js/raster-art.js?v=159"></script>
   <script src="js/styluses.js?v=159"></script>
@@ -1543,8 +1538,8 @@
   <script src="js/canvas-engine.js?v=159"></script>
   <script src="js/gallery.js?v=159"></script>
   <script src="js/backup.js?v=159"></script>
-  <script src="js/app.js?v=162"></script>
-  <script src="js/all-kids-dashboard.js?v=3"></script>
+  <script src="js/app.js?v=163"></script>
+  <script src="js/all-kids-dashboard.js?v=4"></script>
   <script src="js/music.js?v=1"></script>
   <script src="js/math-content.js?v=159"></script>
   <script src="js/learning.js?v=159"></script>
@@ -1555,7 +1550,7 @@
   <script src="js/memory-match-game.js?v=160"></script>
   <script src="js/spot-the-difference-levels.js?v=1"></script>
   <script src="js/spot-the-difference.js?v=1"></script>
-  <script src="js/setup.js?v=163"></script>
+  <script src="js/setup.js?v=167"></script>
   <script src="js/reward-pill.js?v=4"></script>
   <script src="js/kid-rewards.js?v=182"></script>
   <script src="js/reward-shop.js?v=1"></script>

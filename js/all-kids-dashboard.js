@@ -1,10 +1,13 @@
 // All Kids Chores dashboard -- a parent-facing overview of every child's chores/coins for the
-// day, opened from Home (see #all-kids-open in index.html/all-kids-dashboard.css). Cursor
-// handoff, "Kid Zone Dashboard V3" (originally read-only except audio + Home nav), reformatted
-// from the supplied minified JS into this codebase's usual style, then made interactive on top
-// of that reformat -- see the lock/admin-mode section near the bottom, added later, not part of
-// the original supply. Reuses the real app's own data functions throughout (loadProfiles,
-// todaysChoresFor, choreEntryToday, spendableCoins, pictureHtml, markChoreDone,
+// day, opened from Home (see #all-kids-open in index.html/all-kids-dashboard.css) but PIN-gated
+// to actually get into, since every chore row here is tappable straight to approved/undone --
+// see the open handler near the bottom. Cursor handoff, "Kid Zone Dashboard V3" (originally
+// read-only except audio + Home nav), reformatted from the supplied minified JS into this
+// codebase's usual style, then made interactive on top of that reformat. Used to have its own
+// in-screen lock toggle on top of that (tapping a chore just marked it "waiting" until a parent
+// PIN-unlocked an admin mode); that's gone now that the PIN gate moved to the door instead --
+// getting in at all already means a parent unlocked it. Reuses the real app's own data functions
+// throughout (loadProfiles, todaysChoresFor, choreEntryToday, spendableCoins, pictureHtml,
 // instantCompleteChore/unapproveChore, refreshKidsCache/refreshSharedData/refreshRewardsData/
 // refreshCoinLedger) rather than re-deriving any of it -- no duplicate business logic.
 (() => {
@@ -12,34 +15,6 @@
   const stage = screen.querySelector('.stage');
   const panels = screen.querySelector('.panels');
   const message = screen.querySelector('.dashboard-message');
-  const lockBtn = document.getElementById('all-kids-lock');
-  const adminBanner = document.getElementById('all-kids-admin-banner');
-
-  // Admin mode: unlocked with the same parent PIN as everywhere else, for as long as a parent is
-  // actually on this screen watching kids do their morning routine -- auto-relocks the moment
-  // they leave (tap Home), never persists across a visit, so a kid can't stumble onto it still
-  // unlocked later in the day. Locked (default): tapping a chore works exactly like the kid's own
-  // Chores screen -- marks it waiting for a grown-up, nothing more; tapping an already-logged
-  // chore is a no-op there too, same as that screen. Unlocked: tapping a chore marks/unmarks it
-  // completed directly (instantCompleteChore/unapproveChore, js/rewards-data.js), for a parent
-  // standing right there confirming it happened in real time instead of waiting to approve it
-  // later from the usual queue.
-  let unlocked = false;
-  function setUnlocked(value) {
-    unlocked = value;
-    lockBtn.textContent = unlocked ? '🔓' : '🔒';
-    lockBtn.classList.toggle('unlocked', unlocked);
-    lockBtn.setAttribute('aria-label', unlocked ? 'Lock -- stop marking chores complete yourself' : 'Unlock to mark chores complete yourself');
-    adminBanner.classList.toggle('hidden', !unlocked);
-  }
-  lockBtn.onclick = () => {
-    if (unlocked) { setUnlocked(false); return; }
-    const explain = "Unlock to mark chores complete yourself while you watch your kids finish their morning routine (brushing teeth, getting dressed, etc). "
-      + "While unlocked, tapping a chore here marks it done right away instead of waiting for you to approve it later -- tap a done one again to undo a mis-tap. "
-      + "Locks again automatically when you leave this screen.";
-    if (hasParentPin()) AppBridge.openPinPad('unlock', () => setUnlocked(true), explain);
-    else AppBridge.openPinPad('create', () => setUnlocked(true));
-  };
 
   // Each kid's panel gets a colored edge -- the admin-chosen dashboardColor (js/profiles.js) if
   // set, else a per-name fallback for this family's actual three kids, else just cycling through
@@ -140,21 +115,18 @@
         status.title = status.getAttribute('aria-label');
         row.append(status);
 
-        // Locked: same as the kid's own Chores screen -- tapping an undone chore marks it waiting
-        // for a grown-up; tapping an already-logged one (waiting or approved) does nothing, since
-        // that screen's own buttons disappear the same way once logged. Unlocked: tapping marks/
-        // unmarks it completed directly, for a parent watching it happen right now. Re-render
-        // immediately after -- these functions already update the local cache synchronously, same
-        // as the normal Chores screen does, so there's no need to wait on the Supabase round-trip
-        // (which still happens, just in the background) before reflecting the change visually.
+        // Tapping any chore here -- not started, waiting, or already approved -- marks/unmarks it
+        // completed directly (instantCompleteChore/unapproveChore, js/rewards-data.js), for a
+        // parent standing right there watching it happen. Safe to do unconditionally since just
+        // getting into this screen already required the parent PIN (see the open handler below).
+        // Re-render immediately after -- these functions already update the local cache
+        // synchronously, same as the normal Chores screen does, so there's no need to wait on the
+        // Supabase round-trip (which still happens, just in the background) before reflecting the
+        // change visually.
         row.addEventListener('click', () => {
-          if (unlocked) {
-            const entry = choreEntryToday(p.id, c.id);
-            if (entry && entry.status === 'approved') unapproveChore(p.id, entry.id);
-            else instantCompleteChore(p.id, c);
-          } else if (!choreEntryToday(p.id, c.id)) {
-            markChoreDone(p.id, c);
-          }
+          const entry = choreEntryToday(p.id, c.id);
+          if (entry && entry.status === 'approved') unapproveChore(p.id, entry.id);
+          else instantCompleteChore(p.id, c);
           render();
         });
 
@@ -165,17 +137,23 @@
     });
   }
 
-  // Guards against overlapping refreshes (e.g. the 60s timer firing again before a slow previous
+  // Guards against overlapping refreshes (e.g. the poll timer firing again before a slow previous
   // one finished) and against updating a screen that isn't showing anymore, or belongs to a family
   // that was signed out of mid-request.
+  //
+  // silent: true for the background poll below -- a parent watching this on a TV across the room
+  // shouldn't see a "Refreshing..." banner flash every few seconds. Errors still show either way
+  // (that's a real "something's wrong", not routine chatter), and a stale error always gets
+  // cleared the moment a later refresh (silent or not) succeeds.
   let busy = false;
-  async function refresh() {
+  async function refresh(opts) {
+    const silent = opts && opts.silent;
     if (busy || !active()) return;
     busy = true;
     const family = ParentAuth.getFamilyId();
     try {
       if (!family) { AppBridge.enterHome(); return; }
-      message.textContent = 'Refreshing…';
+      if (!silent) message.textContent = 'Refreshing…';
       await Promise.all([refreshKidsCache(), refreshSharedData(), refreshRewardsData(), refreshCoinLedger()]);
       if (active() && family === ParentAuth.getFamilyId()) {
         render();
@@ -188,23 +166,26 @@
     }
   }
 
-  document.getElementById('all-kids-open').onclick = () => {
-    if (!ParentAuth.getFamilyId()) return;
-    setUnlocked(false); // always start a fresh visit locked, regardless of how the last one ended
+  // Opening this screen already means tapping any chore marks it straight to approved/undone, so
+  // the parent PIN is required right here at the door -- same pattern as js/app.js's
+  // openParentEntry() (first time: create a PIN and go straight in; after that: unlock with it).
+  function openDashboard() {
     AppBridge.showScreen('all-kids-screen');
     render();
     refresh();
+  }
+  document.getElementById('all-kids-open').onclick = () => {
+    if (!ParentAuth.getFamilyId()) return;
+    if (hasParentPin()) AppBridge.openPinPad('unlock', openDashboard);
+    else AppBridge.openPinPad('create', openDashboard);
   };
-  screen.querySelector('.home').onclick = () => {
-    setUnlocked(false); // belt-and-suspenders -- the open handler above resets it too either way
-    AppBridge.enterHome();
-  };
+  screen.querySelector('.home').onclick = () => AppBridge.enterHome();
 
   window.addEventListener('resize', () => { if (active()) layout(); });
-  // Keeps the dashboard live while a parent is actually looking at it -- picks up another kid's
-  // chore getting approved, a coin spend, etc. without needing to close and reopen the screen.
-  setInterval(() => { if (active() && !document.hidden) refresh(); }, 60000);
+  // Keeps the dashboard live while a parent is actually looking at it -- e.g. a TV showing this
+  // screen while chores get marked off on an iPad across the room -- without needing to close and
+  // reopen the screen. 10s, not the old 60s: short enough that "I marked it on the iPad" shows up
+  // on the TV within one glance, still infrequent enough not to hammer Supabase all morning.
+  setInterval(() => { if (active() && !document.hidden) refresh({ silent: true }); }, 10000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && active()) refresh(); });
-
-  setUnlocked(false); // establishes the locked icon/aria-label/banner state at load, belt-and-suspenders with the static HTML
 })();

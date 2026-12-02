@@ -3543,7 +3543,7 @@
     const sec = getCoinRules().sections;
     const lines = [
       `${sec.coloring.emoji} Coloring: ${coinWords(sec.coloring.perItem)} a picture (after ${sec.coloring.minActions} strokes or fills), up to ${sec.coloring.dailyLimit} a day`,
-      `${sec.chores.emoji} Chores: each chore's own value, up to ${sec.chores.dailyLimit} a day`,
+      `${sec.chores.emoji} Chores: each chore's own value, no daily limit`,
       `${sec.math.emoji} Math: ${coinWords(sec.math.perItem)} a Practice round, ${coinWords(sec.math.gamePerItem)} a game, up to ${sec.math.dailyLimit} a day`,
       `${sec.reading.emoji} Reading: ${coinWords(sec.reading.perItem)} a Practice round, ${coinWords(sec.reading.gamePerItem)} a game, up to ${sec.reading.dailyLimit} a day`,
       `Overall daily limit: ${overallDailyLimit()} coins`,

@@ -231,11 +231,11 @@ const Setup = (() => {
   }
 
   // How long this would take a kid to save up for, counting what he's already got saved toward
-  // it -- same "could earn every section's daily limit every day" pace as the allowance rate
-  // itself (see weeklyEarnableCoins() in js/coins.js), so it stays consistent with the coin price
-  // shown next to it. Admin-only, like everything else on this screen -- a kid never sees this.
+  // it -- same pace as the allowance rate itself (see weeklyEarnableCoins() in js/coins.js), so
+  // it stays consistent with the coin price shown next to it. Admin-only, like everything else on
+  // this screen -- a kid never sees this.
   function weeksToSaveText(coinsPrice, kid) {
-    const weeklyRate = weeklyEarnableCoins();
+    const weeklyRate = weeklyEarnableCoins(kid);
     if (weeklyRate <= 0) return null;
     const remaining = Math.max(0, coinsPrice - spendableCoins(kid.id));
     if (remaining <= 0) return 'ready now';
@@ -426,7 +426,12 @@ const Setup = (() => {
     const opener = editing && editing.kind === 'chores' ? openChorePicCropper : openStorePicCropper;
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => { URL.revokeObjectURL(url); opener(img); };
+    // Passes the same blob URL on to the crop dialog's own <img> rather than revoking it here --
+    // the dialog is the one that actually displays/draws this image, so it owns the URL's
+    // lifetime now and revokes it once it's done (closeChorePicCropper/closeStorePicCropper).
+    // Revoking it here, before the dialog's <img> had loaded it, used to leave that <img> broken
+    // (crop box shows black, Save throws drawing it to canvas and silently does nothing).
+    img.onload = () => opener(img, url);
     img.onerror = () => { URL.revokeObjectURL(url); alert("That picture couldn't be opened. Try a JPG or PNG photo."); };
     img.src = url;
   });
@@ -444,9 +449,12 @@ const Setup = (() => {
   const choreCropImg = $('chore-pic-crop-img');
   const choreCropBox = $('chore-pic-crop-box');
   const choreCropZoomInput = $('chore-pic-crop-zoom');
+  let choreCropObjectUrl = null; // owns the blob URL from the file picker; revoked on close, below
 
-  function openChorePicCropper(img) {
-    choreCropImg.src = img.src;
+  function openChorePicCropper(img, url) {
+    if (choreCropObjectUrl) URL.revokeObjectURL(choreCropObjectUrl); // belt-and-suspenders, a previous attempt's leftover
+    choreCropObjectUrl = url;
+    choreCropImg.src = url;
     choreCropDialog.classList.remove('hidden');
     requestAnimationFrame(() => {
       const vpRect = choreCropViewport.getBoundingClientRect();
@@ -552,6 +560,7 @@ const Setup = (() => {
     choreCropState = null;
     choreCropPointers.clear();
     choreCropPinchStartDist = 0;
+    if (choreCropObjectUrl) { URL.revokeObjectURL(choreCropObjectUrl); choreCropObjectUrl = null; }
   }
   $('chore-pic-crop-cancel-btn').addEventListener('click', closeChorePicCropper);
   $('chore-pic-crop-save-btn').addEventListener('click', () => {
@@ -589,9 +598,12 @@ const Setup = (() => {
   const storeCropImg = $('store-pic-crop-img');
   const storeCropBox = $('store-pic-crop-box');
   const storeCropZoomInput = $('store-pic-crop-zoom');
+  let storeCropObjectUrl = null; // owns the blob URL from the file picker; revoked on close, below
 
-  function openStorePicCropper(img) {
-    storeCropImg.src = img.src;
+  function openStorePicCropper(img, url) {
+    if (storeCropObjectUrl) URL.revokeObjectURL(storeCropObjectUrl); // belt-and-suspenders, a previous attempt's leftover
+    storeCropObjectUrl = url;
+    storeCropImg.src = url;
     storeCropDialog.classList.remove('hidden');
     requestAnimationFrame(() => {
       const vpRect = storeCropViewport.getBoundingClientRect();
@@ -697,6 +709,7 @@ const Setup = (() => {
     storeCropState = null;
     storeCropPointers.clear();
     storeCropPinchStartDist = 0;
+    if (storeCropObjectUrl) { URL.revokeObjectURL(storeCropObjectUrl); storeCropObjectUrl = null; }
   }
   $('store-pic-crop-cancel-btn').addEventListener('click', closeStorePicCropper);
   $('store-pic-crop-save-btn').addEventListener('click', () => {
@@ -805,9 +818,13 @@ const Setup = (() => {
   });
 
   // ---------- coins tab ----------
+  // Chores has no fields of its own -- unlike Coloring/Math/Reading, which a kid could repeat
+  // endlessly for coins and so need a real daily limit, a chore can only be done once a day (see
+  // earnCoins() in js/coins.js), so there's nothing here to cap. Handled as an empty fields list,
+  // not a special case, so renderCoins() below can just show an explanatory note in its place.
   const COIN_FIELDS = [
     { id: 'coloring', fields: [['perItem', 'Coins per saved picture'], ['minActions', 'Brush strokes or fills needed first'], ['dailyLimit', 'Daily limit']] },
-    { id: 'chores', fields: [['dailyLimit', 'Daily limit (each chore pays its own value)']] },
+    { id: 'chores', fields: [] },
     { id: 'math', fields: [['perItem', 'Coins per Practice round'], ['gamePerItem', 'Coins per game round'], ['dailyLimit', 'Daily limit']] },
     { id: 'reading', fields: [['perItem', 'Coins per Practice round'], ['gamePerItem', 'Coins per game round'], ['dailyLimit', 'Daily limit']] },
   ];
@@ -836,6 +853,12 @@ const Setup = (() => {
       const card = document.createElement('div');
       card.className = 'setup-coin-card';
       card.innerHTML = `<h3 class="parent-card-title">${info.emoji} ${esc(info.label)}</h3>`;
+      if (!fields.length) {
+        const note = document.createElement('p');
+        note.className = 'parent-card-note';
+        note.textContent = 'Each chore pays its own value, once a day -- no daily limit needed.';
+        card.appendChild(note);
+      }
       fields.forEach(([key, label]) => {
         const row = document.createElement('label');
         row.className = 'setup-field-inline';
@@ -865,8 +888,10 @@ const Setup = (() => {
   }
 
   function renderOverall() {
-    const total = Object.values(getSettings().coinRules.sections).reduce((s, r) => s + (r.dailyLimit || 0), 0);
-    $('setup-overall').innerHTML = `Overall daily limit: <strong>${total} coins</strong>`;
+    // overallDailyLimit() (js/coins.js) already excludes chores -- no daily limit applies to
+    // them -- so this reads that shared function rather than re-summing the sections locally,
+    // which would've still counted chores' stale, no-longer-used stored daily limit value.
+    $('setup-overall').innerHTML = `Overall daily limit (Coloring + Math + Reading): <strong>${overallDailyLimit()} coins</strong>`;
   }
 
   // ---------- allowance (admin-only; a kid is never shown a dollar amount anywhere) ----------
@@ -900,16 +925,19 @@ const Setup = (() => {
 
   function renderAllowanceSummary(kid) {
     const summary = $('setup-allowance-summary');
-    const dailyCoins = overallDailyLimit();
+    // His own chores (kid/day-targeted, see weeklyChoresCoins() in js/coins.js) plus the other
+    // sections' daily limits -- so this, and the allowance rate below, moves on its own whenever
+    // you add/remove/re-price a chore, no separate "daily limit" bookkeeping needed.
+    const weeklyCoins = weeklyEarnableCoins(kid);
     const rate = centsPerCoin(kid);
     if (!kid.weeklyAllowanceCents) {
-      summary.textContent = dailyCoins > 0
-        ? `${kid.name} can earn up to ${dailyCoins} coins a day (${dailyCoins * 7} a week) from the sections above -- type a weekly allowance to turn that into a coin value.`
-        : `Set at least one section's daily limit above first, so there's something to spread the allowance across.`;
+      summary.textContent = weeklyCoins > 0
+        ? `${kid.name} can earn up to ${weeklyCoins} coins a week from his chores and the sections above -- type a weekly allowance to turn that into a coin value.`
+        : `Give ${kid.name} a chore, or set at least one section's daily limit above, first -- there's nothing to spread the allowance across yet.`;
     } else if (!rate) {
-      summary.textContent = `${kid.name} can't earn any coins yet -- set a daily limit above first.`;
+      summary.textContent = `${kid.name} can't earn any coins yet -- give him a chore, or set a daily limit above, first.`;
     } else {
-      summary.innerHTML = `Each coin is worth <strong>$${(rate / 100).toFixed(2)}</strong> for ${esc(kid.name)} -- up to $${((dailyCoins * rate) / 100).toFixed(2)}/day, $${(kid.weeklyAllowanceCents / 100).toFixed(2)}/week.`;
+      summary.innerHTML = `Each coin is worth <strong>$${(rate / 100).toFixed(2)}</strong> for ${esc(kid.name)} -- about $${((weeklyCoins * rate) / 100 / 7).toFixed(2)}/day on average, $${(kid.weeklyAllowanceCents / 100).toFixed(2)}/week.`;
     }
   }
 
@@ -936,9 +964,26 @@ const Setup = (() => {
   function scheduleAllowanceSave(kidId, cents) {
     clearTimeout(allowanceSaveTimer);
     setStatus('Saving...');
-    allowanceSaveTimer = setTimeout(() => {
+    allowanceSaveTimer = setTimeout(async () => {
+      // updateProfile() updates the local cache immediately and fires its own Supabase write in
+      // the background, but never reports whether that write actually succeeded -- fine for most
+      // callers, but this field is admin-entered data that looks "saved" for the rest of the
+      // session either way, so silently swallowing a real failure (e.g. the weekly_allowance_cents
+      // column not existing yet because supabase-weekly-allowance.sql hasn't been run) would mean
+      // it quietly reverts on next reload with no explanation. Awaiting our own write here, same
+      // table/column/value, just to surface a real error -- harmless if it duplicates the one
+      // updateProfile already fired.
       const kid = updateProfile(kidId, { weeklyAllowanceCents: cents });
-      setStatus('✅ Saved', 'ok');
+      try {
+        const familyId = ParentAuth.getFamilyId();
+        if (!familyId) throw new Error('Sign in to the Family Account first.');
+        const { error } = await supabaseClient.from('kids').update({ weekly_allowance_cents: cents }).eq('id', kidId);
+        if (error) throw error;
+        setStatus('✅ Saved', 'ok');
+      } catch (err) {
+        console.error('[Setup] could not save allowance:', err);
+        setStatus('Could not save -- check your connection', 'error');
+      }
       if (kid) renderAllowanceSummary(kid);
       renderStore(); // the per-kid coin breakdown in the store list depends on this kid's rate
     }, 700);

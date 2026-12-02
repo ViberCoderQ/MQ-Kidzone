@@ -88,15 +88,48 @@ function coinsEarnedToday(profileId, source) {
     .reduce((sum, e) => sum + e.amount, 0);
 }
 
-// The overall daily limit is the section limits added up.
+// The overall daily limit only exists to guard the repeatable, farmable sections (coloring/math/
+// reading) against unlimited coin-farming -- chores are a finite, once-a-day catalog that always
+// pays in full instead (see earnCoins() below), so they're deliberately left out of this sum.
 function overallDailyLimit() {
-  return Object.values(getCoinRules().sections).reduce((sum, s) => sum + (s.dailyLimit || 0), 0);
+  return Object.entries(getCoinRules().sections)
+    .reduce((sum, [id, s]) => (id === 'chores' ? sum : sum + (s.dailyLimit || 0)), 0);
+}
+
+// Today's earnings from just the repeatable sections -- chores are excluded here too, same
+// reasoning as overallDailyLimit() just above: they're never capped, so they shouldn't eat into
+// the budget that's guarding the farmable ones either.
+function farmableCoinsEarnedToday(profileId) {
+  return coinsEarnedToday(profileId) - coinsEarnedToday(profileId, 'chores');
 }
 
 // ---------- allowance -> coin value (admin-only; kids never see a dollar amount) ----------
-// The most a kid could earn in a week if he hit every section's daily limit every day.
-function weeklyEarnableCoins() {
-  return overallDailyLimit() * 7;
+// Chores aren't a flat cap the way coloring/math/reading are -- they're a real, finite catalog
+// (each with its own kid-targeting and day-of-week targeting, same as todaysChoresFor() in
+// js/settings.js), so a kid's earning potential from them should track that catalog directly:
+// add or remove a chore and this -- and so the allowance rate and every store item's coin price
+// -- moves with it. Uncapped, same as actual chore earning now is (see earnCoins() below) -- a
+// kid can't redo a chore for more coins the way he could spam Coloring/Math/Reading, so there's
+// nothing to cap on either side of this.
+function weeklyChoresCoins(profile) {
+  const chores = getSettings().chores;
+  let total = 0;
+  for (let day = 0; day < 7; day++) {
+    total += chores
+      .filter((c) => (!c.kids || !c.kids.length || c.kids.includes(profile.id)) && (!c.days || !c.days.length || c.days.includes(day)))
+      .reduce((sum, c) => sum + (c.coins || 0), 0);
+  }
+  return total;
+}
+
+// The most a kid could earn in a week: his own chore catalog (above) plus every other section's
+// daily limit x7 -- coloring/math/reading aren't a finite list to sum the way chores are, just an
+// earning cap, so those still come from the Coins tab's configured limits.
+function weeklyEarnableCoins(profile) {
+  const sections = getCoinRules().sections;
+  const otherSectionsDaily = Object.entries(sections)
+    .reduce((sum, [id, s]) => (id === 'chores' ? sum : sum + (s.dailyLimit || 0)), 0);
+  return otherSectionsDaily * 7 + weeklyChoresCoins(profile);
 }
 
 // What one coin is worth in cents for this kid, based on his own weekly allowance spread across
@@ -106,7 +139,7 @@ function weeklyEarnableCoins() {
 function centsPerCoin(profile) {
   const cents = profile && profile.weeklyAllowanceCents;
   if (!cents) return null;
-  const coinsPerWeek = weeklyEarnableCoins();
+  const coinsPerWeek = weeklyEarnableCoins(profile);
   return coinsPerWeek > 0 ? cents / coinsPerWeek : null;
 }
 
@@ -126,8 +159,15 @@ function earnCoins(profileId, sectionId, { label, emoji, amount: wanted }) {
   const rule = getCoinRules().sections[sectionId];
   if (!rule) return { amount: 0, status: 'limit' };
   const full = wanted != null ? wanted : rule.perItem;
+  // Chores are a finite, once-a-day catalog -- a kid can't redo the same chore for more coins the
+  // way he could keep spamming Coloring/Math/Reading rounds -- so there's nothing worth capping
+  // here. Always pays the chore's full value, no section or overall daily-limit check.
+  if (sectionId === 'chores') {
+    addCoinEntry(profileId, { amount: full, source: sectionId, label, emoji });
+    return { amount: full, status: 'paid' };
+  }
   const sectionLeft = Math.max(0, rule.dailyLimit - coinsEarnedToday(profileId, sectionId));
-  const overallLeft = Math.max(0, overallDailyLimit() - coinsEarnedToday(profileId));
+  const overallLeft = Math.max(0, overallDailyLimit() - farmableCoinsEarnedToday(profileId));
   const amount = Math.min(full, sectionLeft, overallLeft);
   if (amount <= 0) return { amount: 0, status: 'limit' };
   addCoinEntry(profileId, { amount, source: sectionId, label, emoji });

@@ -31,6 +31,7 @@ function rowToProfile(row) {
     levels: { math: row.level_math, reading: row.level_reading },
     savingsGoal: row.savings_goal,
     weeklyAllowanceCents: row.weekly_allowance_cents == null ? null : row.weekly_allowance_cents,
+    guitarData: row.guitar_data || null,
     createdAt: row.created_at,
   };
 }
@@ -56,6 +57,7 @@ function patchToRow(patch) {
   }
   if ('savingsGoal' in patch) row.savings_goal = patch.savingsGoal;
   if ('weeklyAllowanceCents' in patch) row.weekly_allowance_cents = patch.weeklyAllowanceCents;
+  if ('guitarData' in patch) row.guitar_data = patch.guitarData;
   return row;
 }
 

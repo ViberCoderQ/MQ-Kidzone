@@ -173,12 +173,13 @@ function choreEmoji(e) {
   return e.picture && e.picture.type === 'emoji' ? e.picture.value : '🧹';
 }
 
-// How many coins approving this chore would pay under today's limits.
+// How many coins approving this chore would pay -- always the full amount. Chores are a finite,
+// once-a-day catalog (never farmable the way coloring/math/reading are), so there's no daily
+// limit to check anymore (see earnCoins() in js/coins.js). Kept as its own function since
+// js/kid-rewards.js's approval queue still calls it to decide whether to show a "pay full anyway?"
+// prompt -- it never will now, since this never returns less than the full amount.
 function choreCoinsAllowedNow(profileId, coins) {
-  const rule = getCoinRules().sections.chores;
-  const sectionLeft = Math.max(0, rule.dailyLimit - coinsEarnedToday(profileId, 'chores'));
-  const overallLeft = Math.max(0, overallDailyLimit() - coinsEarnedToday(profileId));
-  return Math.min(coins, sectionLeft, overallLeft);
+  return coins;
 }
 
 // ---------- store requests ----------

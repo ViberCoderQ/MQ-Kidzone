@@ -232,31 +232,8 @@ html.is-ipad #home-screen #all-kids-open {
 #all-kids-screen .stage.desktop { height: min(100dvh, 56.25vw); }
 #all-kids-screen .stage.ipad { height: min(100dvh, 75vw); }
 
-/* ---- admin mode: lock button + tappable chores (added after the original V3 handoff, which
-   was read-only) ---- */
-/* Every chore row is tappable now in both modes (locked: marks waiting, same as the kid's own
-   Chores screen; unlocked: marks/unmarks completed directly) -- see js/all-kids-dashboard.js. */
+/* ---- admin mode: tappable chores (added after the original V3 handoff, which was read-only) ---- */
+/* Every chore row is tappable -- marks/unmarks completed directly. Getting to this screen at all
+   is PIN-gated (js/all-kids-dashboard.js's open handler), so there's no separate locked state to
+   show here the way there used to be. */
 #all-kids-screen .chore { cursor: pointer; }
-/* .family's own slot (right:0, same row as .home) was never actually used by any element the
-   supplied markup creates -- free real estate, not a fight over space with anything real. */
-#all-kids-screen .lock {
-  position: absolute; top: 1cqh; right: 0; z-index: 2;
-  border: 3px solid white; border-radius: 30px; padding: .7cqw 1.5cqw;
-  font-weight: bold; font-size: 1.6cqw; cursor: pointer;
-  background: linear-gradient(#4a5568, #1a202c); color: white;
-}
-/* Unlocked: visually loud on purpose -- this is a shared/TV display, so whoever's standing in
-   front of it needs to immediately tell "tapping a chore here completes it for real" apart from
-   the normal, harmless locked state. Swapping the emoji itself (🔒/🔓) is done in JS, not CSS. */
-#all-kids-screen .lock.unlocked {
-  background: linear-gradient(#ffd54a, #e8a60a); color: #3a2400; border-color: #fff3c4;
-  animation: all-kids-unlocked-glow 1.6s ease-in-out infinite;
-}
-@keyframes all-kids-unlocked-glow {
-  0%, 100% { box-shadow: 0 0 0 0 #ffd54a88; }
-  50% { box-shadow: 0 0 14px 4px #ffd54a88; }
-}
-#all-kids-screen .admin-banner {
-  text-align: center; font-weight: 900; font-size: 1.3cqw; padding: .3cqh 0;
-  background: linear-gradient(#ffe9a0, #ffd54a); color: #3a2400;
-}
