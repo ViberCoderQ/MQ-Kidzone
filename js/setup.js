@@ -130,10 +130,20 @@ const Setup = (() => {
   // disables that <option> in the other 7 until it's freed up again (changed back to "Not set"
   // or reassigned). Saves immediately on change, no separate Done button (there's only one
   // control per row, unlike the chore/store item editor).
+  // Options for the per-category purchase cooldown -- same vocabulary as a store item's own
+  // "once a day/week" limit (limitText(), below), since this is the same idea one level up: not
+  // "can't re-buy THIS item", but "can't buy ANYTHING else in this category either."
+  const CATEGORY_LIMIT_OPTIONS = [
+    { value: '', label: 'No cooldown -- buy anytime' },
+    { value: 'day', label: 'Once a day, max' },
+    { value: 'week', label: 'Once a week, max' },
+  ];
+
   function renderCategories() {
     const box = $('setup-categories-list');
     box.innerHTML = '';
     const assigned = getSettings().storePillCategories || {};
+    const limits = getSettings().categoryLimits || {};
     PILL_SLOTS.forEach(({ color, label, swatch }) => {
       const row = document.createElement('div');
       row.className = 'setup-row';
@@ -147,11 +157,16 @@ const Setup = (() => {
           return `<option value="${esc(name)}"${name === current ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(name)}</option>`;
         }));
       const iconUrl = CATEGORY_ICONS[current] || '';
+      const currentLimit = current ? (limits[current] || '') : '';
+      const limitOptions = CATEGORY_LIMIT_OPTIONS.map((o) =>
+        `<option value="${o.value}"${o.value === currentLimit ? ' selected' : ''}>${esc(o.label)}</option>`
+      );
       row.innerHTML = `<span class="setup-category-swatch" style="background:${swatch}"></span>
         <span class="setup-category-icon-preview" style="${iconUrl ? `background-image:url('${iconUrl}')` : ''}"></span>
         <span class="setup-row-text"><span class="setup-row-name">${esc(label)}</span></span>
-        <select class="name-input small-input setup-category-select">${options.join('')}</select>`;
-      row.querySelector('select').addEventListener('change', async (e) => {
+        <select class="name-input small-input setup-category-select">${options.join('')}</select>
+        <select class="name-input small-input setup-category-limit-select"${current ? '' : ' hidden'}>${limitOptions.join('')}</select>`;
+      row.querySelector('.setup-category-select').addEventListener('change', async (e) => {
         const next = { ...getSettings().storePillCategories, [color]: e.target.value || undefined };
         if (!e.target.value) delete next[color];
         const preview = row.querySelector('.setup-category-icon-preview');
@@ -166,25 +181,47 @@ const Setup = (() => {
         }
         renderCategories();
       });
+      row.querySelector('.setup-category-limit-select').addEventListener('change', async (e) => {
+        if (!current) return; // hidden with no category assigned; defensive no-op
+        const next = { ...getSettings().categoryLimits, [current]: e.target.value || undefined };
+        if (!e.target.value) delete next[current];
+        setStatus('Saving...');
+        try {
+          await saveCategoryLimits(next);
+          setStatus('✅ Saved', 'ok');
+        } catch (err) {
+          console.error('[Setup] could not save category purchase cooldown:', err);
+          setStatus('Could not save -- check your connection', 'error');
+        }
+        renderCategories();
+      });
       box.appendChild(row);
     });
   }
 
   // ---------- chores + store lists ----------
-  function whoText(chore) {
-    if (!chore.kids || !chore.kids.length) return 'Everyone';
-    const names = chore.kids.map((id) => {
-      const k = loadProfiles().find((p) => p.id === id);
-      return k ? k.name : null;
-    }).filter(Boolean);
-    return names.length ? names.join(', ') : 'Everyone';
+  function sharedDaysText(days) {
+    if (!days || !days.length || days.length === 7) return 'Every day';
+    return DAYS.filter((d) => days.includes(d.n)).map((d) => d.label).join(', ');
   }
-  function daysText(chore) {
-    if (!chore.days || !chore.days.length || chore.days.length === 7) return 'Every day';
-    return DAYS.filter((d) => chore.days.includes(d.n)).map((d) => d.label).join(', ');
+  // "Everyone" chores show one shared schedule; chores targeting specific kids show each kid's
+  // own days (see choreDaysForKid() in js/settings.js) since that's the whole point of picking
+  // them out individually -- e.g. roommates splitting "Clean Room" on different days.
+  function choreScheduleText(chore) {
+    const kids = chore.kids || [];
+    if (!kids.length) return `Everyone · ${sharedDaysText(chore.days)}`;
+    return kids.map((id) => {
+      const k = loadProfiles().find((p) => p.id === id);
+      const name = k ? k.name : '?';
+      return `${name}: ${sharedDaysText(choreDaysForKid(chore, id))}`;
+    }).join(' · ');
   }
   function limitText(item) {
-    return item.limit === 'day' ? 'Once a day' : item.limit === 'week' ? 'Once a week' : 'Any time';
+    if (item.limit === 'day') return 'Once a day';
+    if (item.limit === 'week') return 'Once a week';
+    if (item.limit === 'onceKid') return 'Once per kid, ever';
+    if (item.limit === 'onceFamily') return 'Once for the whole family, ever';
+    return 'Any time';
   }
 
   function renderList(container, items, describe, kind) {
@@ -205,7 +242,7 @@ const Setup = (() => {
   }
 
   function renderChores() {
-    renderList($('setup-chore-list'), getSettings().chores, (c) => `${whoText(c)} · ${daysText(c)}`, 'chores');
+    renderList($('setup-chore-list'), getSettings().chores, choreScheduleText, 'chores');
   }
   function renderStore() {
     renderList($('setup-store-list'), getSettings().store, (i) => `${limitText(i)} · ${storeItemCoinsText(i)}`, 'store');
@@ -253,7 +290,7 @@ const Setup = (() => {
   function openEditor(kind, item) {
     const isNew = !item;
     const base = item ? clone(item) : (kind === 'chores'
-      ? { name: '', picture: { type: 'emoji', value: '⭐' }, coins: 2, kids: [], days: [] }
+      ? { name: '', picture: { type: 'emoji', value: '⭐' }, coins: 2, kids: [], days: [], kidDays: {} }
       : { name: '', picture: { type: 'emoji', value: '🎁' }, dollarPriceCents: null, limit: null, category: null });
     editing = { kind, item: base, original: item, isNew };
     editPicture = base.picture;
@@ -353,7 +390,7 @@ const Setup = (() => {
     all.type = 'button';
     all.className = 'setup-chip' + (chosen.length === 0 ? ' on' : '');
     all.textContent = 'Everyone';
-    all.addEventListener('click', () => { editing.item.kids = []; renderKidChips(); });
+    all.addEventListener('click', () => { editing.item.kids = []; renderKidChips(); renderDayChips(); });
     box.appendChild(all);
     const kids = loadProfiles();
     kids.forEach((k) => {
@@ -364,8 +401,8 @@ const Setup = (() => {
       b.addEventListener('click', () => {
         const list = editing.item.kids || [];
         editing.item.kids = list.includes(k.id) ? list.filter((id) => id !== k.id) : [...list, k.id];
-        if (editing.item.kids.length === kids.length) editing.item.kids = []; // all of them = Everyone
         renderKidChips();
+        renderDayChips();
       });
       box.appendChild(b);
     });
@@ -377,29 +414,60 @@ const Setup = (() => {
     }
   }
 
+  // "Everyone" chores (no specific kids picked) get one shared day row. Once specific kids are
+  // picked, each gets his own day row instead -- that's the only way two kids sharing a chore
+  // (e.g. roommates splitting "Clean Room") can land on different days for the same chore.
   function renderDayChips() {
     const box = $('setup-item-days');
     box.innerHTML = '';
-    const chosen = editing.item.days || [];
+    const kids = editing.item.kids || [];
+    if (!kids.length) {
+      box.classList.remove('setup-days-grouped');
+      box.appendChild(buildDayChipRow(editing.item.days || [], (days) => { editing.item.days = days; }));
+      return;
+    }
+    box.classList.add('setup-days-grouped');
+    if (!editing.item.kidDays) editing.item.kidDays = {};
+    const allKids = loadProfiles();
+    kids.forEach((kidId) => {
+      const kid = allKids.find((p) => p.id === kidId);
+      const group = document.createElement('div');
+      group.className = 'setup-days-kid-group';
+      const label = document.createElement('div');
+      label.className = 'setup-days-kid-name';
+      label.textContent = kid ? kid.name : '?';
+      group.appendChild(label);
+      const current = editing.item.kidDays[kidId] || [];
+      group.appendChild(buildDayChipRow(current, (days) => { editing.item.kidDays[kidId] = days; }));
+      box.appendChild(group);
+    });
+  }
+
+  // One row of day-of-week chips ("Every day" + Sun..Sat), backing either the shared `days` list
+  // (Everyone chores) or one kid's entry in `kidDays` (specific-kid chores) -- same chip behavior
+  // either way, just a different place the chosen list gets written back to.
+  function buildDayChipRow(chosen, onChange) {
+    const row = document.createElement('div');
+    row.className = 'setup-chips';
     const every = document.createElement('button');
     every.type = 'button';
     every.className = 'setup-chip' + (chosen.length === 0 ? ' on' : '');
     every.textContent = 'Every day';
-    every.addEventListener('click', () => { editing.item.days = []; renderDayChips(); });
-    box.appendChild(every);
+    every.addEventListener('click', () => { onChange([]); renderDayChips(); });
+    row.appendChild(every);
     DAYS.forEach((d) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'setup-chip' + (chosen.includes(d.n) ? ' on' : '');
       b.textContent = d.label;
       b.addEventListener('click', () => {
-        const list = editing.item.days || [];
-        editing.item.days = list.includes(d.n) ? list.filter((n) => n !== d.n) : [...list, d.n];
-        if (editing.item.days.length === 7) editing.item.days = [];
+        const list = chosen.includes(d.n) ? chosen.filter((n) => n !== d.n) : [...chosen, d.n];
+        onChange(list.length === 7 ? [] : list);
         renderDayChips();
       });
-      box.appendChild(b);
+      row.appendChild(b);
     });
+    return row;
   }
 
   // Lets the uploaded picture get swapped in once the grown-up positions/zooms it in whichever
@@ -783,6 +851,14 @@ const Setup = (() => {
     }
     item.name = name;
     item.picture = editPicture;
+    // Drop any kidDays left over from a kid who's since been deselected -- stale entries are
+    // harmless (choreDaysForKid only looks up kids actually in item.kids) but no reason to keep
+    // syncing them to Supabase forever.
+    if (editing.kind === 'chores' && item.kidDays) {
+      const kept = {};
+      (item.kids || []).forEach((id) => { if (item.kidDays[id]) kept[id] = item.kidDays[id]; });
+      item.kidDays = kept;
+    }
 
     const btn = $('setup-item-done-btn');
     btn.disabled = true;

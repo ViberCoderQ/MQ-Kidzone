@@ -499,8 +499,12 @@ const KidRewards = (() => {
     // Items with no coin price for this kid yet -- no real-world price set in Setup, or no
     // allowance set for him yet -- just don't show up here at all, rather than displaying a
     // broken/blank cost.
+    // A "once per kid"/"once for the whole family" item actually disappears once it's gone,
+    // rather than just sitting there blocked -- unlike a day/week limit, which still shows (just
+    // un-tappable) so he can see "oh, I already got my thing today" instead of it vanishing.
     const items = getSettings().store
       .filter((i) => !i.category || i.category === currentStoreCategory)
+      .filter((i) => !['onceKid', 'onceFamily'].includes(i.limit) || !boughtWithinLimit(profile.id, i))
       .map((i) => ({ item: i, coinCost: coinsForDollarPrice(i.dollarPriceCents, profile) }))
       .filter(({ coinCost }) => coinCost != null);
     $('store-empty').classList.toggle('hidden', items.length > 0);

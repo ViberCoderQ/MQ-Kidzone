@@ -28,6 +28,9 @@
       document.documentElement.classList.toggle('is-ipad', isIpad);
     })();
   </script>
+  <!-- Blocks the browser's right-click/two-finger-tap menu (Back, Forward, Reload, Save As, etc.)
+       app-wide so kids' taps and trackpad gestures never surface it. -->
+  <script>document.addEventListener('contextmenu', function (e) { e.preventDefault(); });</script>
   <meta charset="UTF-8" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -40,7 +43,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Kid Zone" />
-  <link rel="stylesheet" href="style.css?v=164" />
+  <link rel="stylesheet" href="style.css?v=166" />
   <link rel="stylesheet" href="memory-match.css?v=159" />
   <link rel="stylesheet" href="spot-the-difference.css?v=1" />
   <link rel="stylesheet" href="games-carousel.css?v=8" />
@@ -49,7 +52,7 @@
   <link rel="stylesheet" href="home-overlay.css?v=26" />
   <link rel="stylesheet" href="store-intro.css?v=2" />
   <link rel="stylesheet" href="store-items.css?v=12" />
-  <link rel="stylesheet" href="all-kids-dashboard.css?v=4" />
+  <link rel="stylesheet" href="all-kids-dashboard.css?v=5" />
 </head>
 <body>
 
@@ -125,6 +128,7 @@
         <div class="titletext">Today's Chores</div>
         <div class="all">All Kids</div>
       </header>
+      <div class="day-picker"></div>
       <div class="panels"></div>
       <div class="dashboard-message" role="status"></div>
     </main>
@@ -1022,6 +1026,8 @@
           <option value="">Any time</option>
           <option value="day">Once a day</option>
           <option value="week">Once a week</option>
+          <option value="onceKid">Once per kid, ever -- then gone for him</option>
+          <option value="onceFamily">Once for the whole family, ever -- then gone for everyone</option>
         </select>
       </label>
 
@@ -1522,9 +1528,9 @@
   <script src="js/store.js?v=159"></script>
   <script src="js/voice.js?v=159"></script>
   <script src="js/parent-pin.js?v=159"></script>
-  <script src="js/settings.js?v=161"></script>
-  <script src="js/coins.js?v=163"></script>
-  <script src="js/rewards-data.js?v=162"></script>
+  <script src="js/settings.js?v=163"></script>
+  <script src="js/coins.js?v=164"></script>
+  <script src="js/rewards-data.js?v=166"></script>
   <script src="js/profiles.js?v=164"></script>
   <script src="js/guitar-progress.js?v=1"></script>
   <script src="js/templates.js?v=159"></script>
@@ -1539,7 +1545,7 @@
   <script src="js/gallery.js?v=159"></script>
   <script src="js/backup.js?v=159"></script>
   <script src="js/app.js?v=163"></script>
-  <script src="js/all-kids-dashboard.js?v=4"></script>
+  <script src="js/all-kids-dashboard.js?v=5"></script>
   <script src="js/music.js?v=1"></script>
   <script src="js/math-content.js?v=159"></script>
   <script src="js/learning.js?v=159"></script>
@@ -1550,9 +1556,9 @@
   <script src="js/memory-match-game.js?v=160"></script>
   <script src="js/spot-the-difference-levels.js?v=1"></script>
   <script src="js/spot-the-difference.js?v=1"></script>
-  <script src="js/setup.js?v=167"></script>
+  <script src="js/setup.js?v=171"></script>
   <script src="js/reward-pill.js?v=4"></script>
-  <script src="js/kid-rewards.js?v=182"></script>
+  <script src="js/kid-rewards.js?v=183"></script>
   <script src="js/reward-shop.js?v=1"></script>
   <script src="js/pig-clerk.js?v=6"></script>
   <script src="js/asset-preloader.js?v=1"></script>

@@ -7,14 +7,41 @@
 // in-screen lock toggle on top of that (tapping a chore just marked it "waiting" until a parent
 // PIN-unlocked an admin mode); that's gone now that the PIN gate moved to the door instead --
 // getting in at all already means a parent unlocked it. Reuses the real app's own data functions
-// throughout (loadProfiles, todaysChoresFor, choreEntryToday, spendableCoins, pictureHtml,
+// throughout (loadProfiles, todaysChoresFor, choreEntryForDay, spendableCoins, pictureHtml,
 // instantCompleteChore/unapproveChore, refreshKidsCache/refreshSharedData/refreshRewardsData/
-// refreshCoinLedger) rather than re-deriving any of it -- no duplicate business logic.
+// refreshCoinLedger) rather than re-deriving any of it -- no duplicate business logic. The
+// day-picker below (Today/Yesterday/2 days ago) lets a parent catch up a chore he forgot to tap
+// at the time -- everything still routes through those same functions, just for an older day.
 (() => {
   const screen = document.getElementById('all-kids-screen');
   const stage = screen.querySelector('.stage');
   const panels = screen.querySelector('.panels');
   const message = screen.querySelector('.dashboard-message');
+  const dayPickerEl = screen.querySelector('.day-picker');
+  const titleText = screen.querySelector('.titletext');
+
+  // Catch-up window: today plus a couple of days back, for a parent who forgot to tap a chore
+  // done at the time (e.g. "went to bed on time" from last night). Deliberately short -- this is
+  // for catching up on something just missed, not rewriting history.
+  const DAY_OFFSETS = [0, 1, 2];
+  let dayOffset = 0;
+  function selectedDate() { return new Date(Date.now() - dayOffset * 864e5); }
+  function selectedDayKey() { return localDayKey(selectedDate()); }
+  function dayLabel(offset) {
+    if (offset === 0) return 'Today';
+    if (offset === 1) return 'Yesterday';
+    return new Date(Date.now() - offset * 864e5).toLocaleDateString('en-US', { weekday: 'long' });
+  }
+  function renderDayPicker() {
+    dayPickerEl.replaceChildren();
+    DAY_OFFSETS.forEach((offset) => {
+      const btn = el('button', 'day-chip' + (offset === dayOffset ? ' on' : ''), dayLabel(offset));
+      btn.type = 'button';
+      btn.addEventListener('click', () => { dayOffset = offset; renderDayPicker(); render(); });
+      dayPickerEl.append(btn);
+    });
+    titleText.textContent = `${dayLabel(dayOffset)}'s Chores`;
+  }
 
   // Each kid's panel gets a colored edge -- the admin-chosen dashboardColor (js/profiles.js) if
   // set, else a per-name fallback for this family's actual three kids, else just cycling through
@@ -50,6 +77,8 @@
   function render() {
     layout();
     panels.replaceChildren();
+    const dayKey = selectedDayKey();
+    const date = selectedDate();
     // dashboard_visible defaults to true in Supabase, but !== false (not === true) is the real
     // guard -- a kid created before this column existed, or any other edge case that leaves it
     // undefined, should still show up rather than silently vanish from the dashboard.
@@ -65,8 +94,8 @@
       const color = Object.hasOwn(PALETTE, p.dashboardColor)
         ? p.dashboardColor
         : (NAME_COLOR_FALLBACK[p.name.toLowerCase()] || POSITION_COLOR_FALLBACK[i % 3]);
-      const chores = todaysChoresFor(p);
-      const done = chores.filter((c) => choreEntryToday(p.id, c.id)?.status === 'approved').length;
+      const chores = todaysChoresFor(p, date);
+      const done = chores.filter((c) => choreEntryForDay(p.id, c.id, dayKey)?.status === 'approved').length;
 
       const panel = el('section', 'panel');
       panel.style.setProperty('--edge', PALETTE[color]);
@@ -89,9 +118,9 @@
       panel.append(profile);
 
       const rows = el('div', 'rows');
-      if (!chores.length) rows.append(el('p', 'empty-dashboard', 'No chores today!'));
+      if (!chores.length) rows.append(el('p', 'empty-dashboard', dayOffset === 0 ? 'No chores today!' : `No chores on ${dayLabel(dayOffset)}!`));
       chores.forEach((c) => {
-        const state = choreEntryToday(p.id, c.id)?.status || '';
+        const state = choreEntryForDay(p.id, c.id, dayKey)?.status || '';
         const row = el('div', 'chore ' + (state === 'approved' || state === 'waiting' ? state : ''));
 
         const picWrap = el('div', '');
@@ -124,9 +153,9 @@
         // Supabase round-trip (which still happens, just in the background) before reflecting the
         // change visually.
         row.addEventListener('click', () => {
-          const entry = choreEntryToday(p.id, c.id);
+          const entry = choreEntryForDay(p.id, c.id, dayKey);
           if (entry && entry.status === 'approved') unapproveChore(p.id, entry.id);
-          else instantCompleteChore(p.id, c);
+          else instantCompleteChore(p.id, c, dayKey);
           render();
         });
 
@@ -170,7 +199,9 @@
   // the parent PIN is required right here at the door -- same pattern as js/app.js's
   // openParentEntry() (first time: create a PIN and go straight in; after that: unlock with it).
   function openDashboard() {
+    dayOffset = 0; // always reopen on Today, never left showing a past day from last visit
     AppBridge.showScreen('all-kids-screen');
+    renderDayPicker();
     render();
     refresh();
   }

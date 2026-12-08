@@ -68,23 +68,31 @@ function todaysChoresFor(profile, date) {
   const weekday = d.getDay();
   return getSettings().chores.filter((c) => {
     const forHim = !c.kids || !c.kids.length || c.kids.includes(profile.id);
-    const today = !c.days || !c.days.length || c.days.includes(weekday);
+    const days = choreDaysForKid(c, profile.id);
+    const today = !days.length || days.includes(weekday);
     return forHim && today;
   });
 }
 
-function choreEntryToday(profileId, choreId) {
-  const today = localDayKey(new Date());
-  return loadChoreLog(profileId).find((e) => e.choreId === choreId && e.day === today) || null;
+// `day` is a localDayKey() string -- defaults to today, but the All Kids dashboard's
+// day-picker (js/all-kids-dashboard.js) passes a recent past day so a parent can catch up a
+// chore he forgot to tap at the time.
+function choreEntryForDay(profileId, choreId, day) {
+  return loadChoreLog(profileId).find((e) => e.choreId === choreId && e.day === day) || null;
 }
 
-function markChoreDone(profileId, chore) {
-  if (choreEntryToday(profileId, chore.id)) return null;
+function choreEntryToday(profileId, choreId) {
+  return choreEntryForDay(profileId, choreId, localDayKey(new Date()));
+}
+
+function markChoreDone(profileId, chore, day) {
+  const dayKey = day || localDayKey(new Date());
+  if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
   const familyId = ParentAuth.getFamilyId();
   const entry = {
     id: crypto.randomUUID(),
     choreId: chore.id,
-    day: localDayKey(new Date()),
+    day: dayKey,
     status: 'waiting',
     name: chore.name,
     picture: chore.picture,
@@ -148,9 +156,12 @@ function notYetChore(profileId, entryId) {
 // shared/TV display; a parent who wants to override the limit can still do that from the normal
 // approval queue. Returns the coins actually paid (0 if none, e.g. already logged by the kid and
 // approved, or the daily limit was already hit).
-function instantCompleteChore(profileId, chore) {
-  let entry = choreEntryToday(profileId, chore.id);
-  if (!entry) entry = markChoreDone(profileId, chore);
+// `day` (a localDayKey() string, defaults to today) lets the dashboard's day-picker catch up a
+// chore a parent forgot to mark at the time, within its short recent-days window.
+function instantCompleteChore(profileId, chore, day) {
+  const dayKey = day || localDayKey(new Date());
+  let entry = choreEntryForDay(profileId, chore.id, dayKey);
+  if (!entry) entry = markChoreDone(profileId, chore, dayKey);
   if (!entry || entry.status !== 'waiting') return 0;
   return approveChore(profileId, entry.id, false);
 }
@@ -188,6 +199,14 @@ function loadRequests(profileId) {
   return requestsCache.get(profileId) || [];
 }
 
+// Every kid's purchase requests pooled together -- for a "once for the whole family" item, where
+// whichever kid buys it first has to lock it out for all the others, not just himself.
+// requestsCache already holds every kid's requests (refreshRewardsData() loads the whole
+// family's store_requests up front), so this is just flattening what's already in memory.
+function loadAllRequests() {
+  return [...requestsCache.values()].flat();
+}
+
 // Coins set aside for purchases still waiting for a parent -- they can't be spent twice.
 function reservedCoins(profileId) {
   return loadRequests(profileId).filter((r) => r.status === 'waiting').reduce((s, r) => s + r.price, 0);
@@ -205,8 +224,18 @@ function startOfWeek(d) {
 }
 
 // For items with a "once a day / once a week" limit: has he already bought it this day/week?
+// "onceKid"/"onceFamily" are a standing lock, not a time window -- any past non-declined request
+// (ever, no date check) satisfies it for good. "onceFamily" pools every kid's requests
+// (loadAllRequests()) so whichever kid buys it first locks it out for his siblings too, matching
+// a single real-world item (e.g. one physical book) that can't also sell to someone else.
 function boughtWithinLimit(profileId, item) {
   if (!item.limit) return false;
+  if (item.limit === 'onceKid') {
+    return loadRequests(profileId).some((r) => r.itemId === item.id && r.status !== 'declined');
+  }
+  if (item.limit === 'onceFamily') {
+    return loadAllRequests().some((r) => r.itemId === item.id && r.status !== 'declined');
+  }
   const now = new Date();
   return loadRequests(profileId).some((r) => {
     if (r.itemId !== item.id || r.status === 'declined') return false;
@@ -216,12 +245,33 @@ function boughtWithinLimit(profileId, item) {
   });
 }
 
+// Setup > Reward Shop's per-category cooldown (separate from an item's own `limit` above): has he
+// bought ANYTHING in this item's category recently, not just this same item? A request's own item
+// may since have been edited/deleted, so this re-looks-up each past request's CURRENT category
+// from the live store list rather than trusting whatever category it had at purchase time --
+// same characteristic boughtWithinLimit already has for a changed `limit`.
+function boughtCategoryWithinLimit(profileId, item) {
+  if (!item.category) return false;
+  const limit = (getSettings().categoryLimits || {})[item.category];
+  if (!limit) return false;
+  const now = new Date();
+  const store = getSettings().store;
+  return loadRequests(profileId).some((r) => {
+    if (r.status === 'declined') return false;
+    const boughtItem = store.find((s) => s.id === r.itemId);
+    if (!boughtItem || boughtItem.category !== item.category) return false;
+    const at = new Date(r.at);
+    if (limit === 'day') return localDayKey(at) === localDayKey(now);
+    return at >= startOfWeek(now);
+  });
+}
+
 // coinsPrice: the coin price the kid was just shown (see coinsForDollarPrice() in js/coins.js) --
 // passed in rather than read off item.dollarPriceCents here, so what gets charged is exactly what
 // he saw on the buy-confirm screen a moment ago, even if a grown-up changes the real-world price or
 // his allowance in between.
 function requestPurchase(profileId, item, coinsPrice) {
-  if (coinsPrice == null || spendableCoins(profileId) < coinsPrice || boughtWithinLimit(profileId, item)) return null;
+  if (coinsPrice == null || spendableCoins(profileId) < coinsPrice || boughtWithinLimit(profileId, item) || boughtCategoryWithinLimit(profileId, item)) return null;
   const familyId = ParentAuth.getFamilyId();
   const req = {
     id: crypto.randomUUID(),

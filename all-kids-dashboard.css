@@ -232,6 +232,17 @@ html.is-ipad #home-screen #all-kids-open {
 #all-kids-screen .stage.desktop { height: min(100dvh, 56.25vw); }
 #all-kids-screen .stage.ipad { height: min(100dvh, 75vw); }
 
+/* ---- day-picker: catch-up window for a parent who forgot to mark a chore done at the time
+   (added after the original V3 handoff) -- Today plus the last 2 days, see all-kids-dashboard.js.
+   Plain flex row, not part of the handoff's cqw-tuned passes above, so it's fine for it to use its
+   own simpler units. ---- */
+#all-kids-screen .day-picker { display: flex; justify-content: center; gap: .6cqw; padding: .4cqh 0 .2cqh; }
+#all-kids-screen .day-picker .day-chip {
+  border: 2px solid #1355b2; border-radius: 999px; background: #fff; color: #10234e;
+  font-weight: 800; font-size: 1.3cqw; padding: .35cqh 1.4cqw; cursor: pointer;
+}
+#all-kids-screen .day-picker .day-chip.on { background: #1688ee; color: #fff; border-color: #062b85; }
+
 /* ---- admin mode: tappable chores (added after the original V3 handoff, which was read-only) ---- */
 /* Every chore row is tappable -- marks/unmarks completed directly. Getting to this screen at all
    is PIN-gated (js/all-kids-dashboard.js's open handler), so there's no separate locked state to
