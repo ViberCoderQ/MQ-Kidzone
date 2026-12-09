@@ -86,7 +86,12 @@ function choreEntryToday(profileId, choreId) {
   return choreEntryForDay(profileId, choreId, localDayKey(new Date()));
 }
 
-function markChoreDone(profileId, chore, day) {
+// Awaited (not fire-and-forget) specifically so a caller can rely on the write having actually
+// landed before doing anything else -- e.g. re-rendering, or (the All Kids dashboard's 10s
+// background poll) refetching from Supabase. A poll that refetches between the local optimistic
+// update and the real write landing would see the OLD row and flip the UI back; awaiting here
+// closes that window instead of leaving it to chance.
+async function markChoreDone(profileId, chore, day) {
   const dayKey = day || localDayKey(new Date());
   if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
   const familyId = ParentAuth.getFamilyId();
@@ -104,13 +109,12 @@ function markChoreDone(profileId, chore, day) {
   list.unshift(entry);
   choreLogCache.set(profileId, list);
   if (familyId) {
-    supabaseClient.from('chore_log').insert({
+    const { error } = await supabaseClient.from('chore_log').insert({
       id: entry.id, family_id: familyId, kid_id: profileId, chore_id: entry.choreId,
       day: entry.day, status: entry.status, name: entry.name, picture: entry.picture,
       coins: entry.coins, done_at: entry.doneAt,
-    }).then(({ error }) => {
-      if (error) console.error('[Rewards] could not save chore completion:', error);
     });
+    if (error) console.error('[Rewards] could not save chore completion:', error);
   }
   return entry;
 }
@@ -120,7 +124,8 @@ function waitingChores(profileId) {
 }
 
 // Approve: pays the chore's coins (up to the chore limit unless `payFull`). Returns coins paid.
-function approveChore(profileId, entryId, payFull) {
+// Awaited for the same reason markChoreDone() is -- see its comment above.
+async function approveChore(profileId, entryId, payFull) {
   const list = choreLogCache.get(profileId) || [];
   const e = list.find((x) => x.id === entryId);
   if (!e || e.status !== 'waiting') return 0;
@@ -134,18 +139,17 @@ function approveChore(profileId, entryId, payFull) {
   e.status = 'approved';
   e.paid = paid;
   e.decidedAt = new Date().toISOString();
-  supabaseClient.from('chore_log').update({ status: 'approved', paid, decided_at: e.decidedAt }).eq('id', entryId).then(({ error }) => {
-    if (error) console.error('[Rewards] could not save chore approval:', error);
-  });
+  const { error } = await supabaseClient.from('chore_log').update({ status: 'approved', paid, decided_at: e.decidedAt }).eq('id', entryId);
+  if (error) console.error('[Rewards] could not save chore approval:', error);
   return paid;
 }
 
-function notYetChore(profileId, entryId) {
+// Awaited for the same reason markChoreDone() is -- see its comment above.
+async function notYetChore(profileId, entryId) {
   const list = choreLogCache.get(profileId) || [];
   choreLogCache.set(profileId, list.filter((x) => x.id !== entryId));
-  supabaseClient.from('chore_log').delete().eq('id', entryId).then(({ error }) => {
-    if (error) console.error('[Rewards] could not remove chore entry:', error);
-  });
+  const { error } = await supabaseClient.from('chore_log').delete().eq('id', entryId);
+  if (error) console.error('[Rewards] could not remove chore entry:', error);
 }
 
 // ---------- All Kids Chores dashboard: admin quick-complete ----------
@@ -159,10 +163,10 @@ function notYetChore(profileId, entryId) {
 // approved, or the daily limit was already hit).
 // `day` (a localDayKey() string, defaults to today) lets the dashboard's day-picker catch up a
 // chore a parent forgot to mark at the time, within its short recent-days window.
-function instantCompleteChore(profileId, chore, day) {
+async function instantCompleteChore(profileId, chore, day) {
   const dayKey = day || localDayKey(new Date());
   let entry = choreEntryForDay(profileId, chore.id, dayKey);
-  if (!entry) entry = markChoreDone(profileId, chore, dayKey);
+  if (!entry) entry = await markChoreDone(profileId, chore, dayKey);
   if (!entry || entry.status !== 'waiting') return 0;
   return approveChore(profileId, entry.id, false);
 }
@@ -173,12 +177,12 @@ function instantCompleteChore(profileId, chore, day) {
 // uses, not editing/removing the original payment -- then removes the chore_log entry via the
 // existing notYetChore() so the chore shows up as not-done again, same end state a parent's
 // "Not yet" on a waiting (not yet approved) entry already leaves.
-function unapproveChore(profileId, entryId) {
+async function unapproveChore(profileId, entryId) {
   const list = choreLogCache.get(profileId) || [];
   const e = list.find((x) => x.id === entryId);
   if (!e || e.status !== 'approved') return;
   if (e.paid) addCoinEntry(profileId, { amount: -e.paid, source: 'chores', label: `Undo: ${e.name}`, emoji: choreEmoji(e) });
-  notYetChore(profileId, entryId);
+  await notYetChore(profileId, entryId);
 }
 
 function choreEmoji(e) {

@@ -148,14 +148,14 @@
         // completed directly (instantCompleteChore/unapproveChore, js/rewards-data.js), for a
         // parent standing right there watching it happen. Safe to do unconditionally since just
         // getting into this screen already required the parent PIN (see the open handler below).
-        // Re-render immediately after -- these functions already update the local cache
-        // synchronously, same as the normal Chores screen does, so there's no need to wait on the
-        // Supabase round-trip (which still happens, just in the background) before reflecting the
-        // change visually.
-        row.addEventListener('click', () => {
+        // Awaits the Supabase write before re-rendering -- these functions update the local cache
+        // synchronously too, so the tap still feels instant, but awaiting closes the window where
+        // the 10s background poll below could refetch BEFORE the write lands, see it still
+        // "waiting" server-side, and visibly flip the tile back from green to yellow.
+        row.addEventListener('click', async () => {
           const entry = choreEntryForDay(p.id, c.id, dayKey);
-          if (entry && entry.status === 'approved') unapproveChore(p.id, entry.id);
-          else instantCompleteChore(p.id, c, dayKey);
+          if (entry && entry.status === 'approved') await unapproveChore(p.id, entry.id);
+          else await instantCompleteChore(p.id, c, dayKey);
           render();
         });
 
