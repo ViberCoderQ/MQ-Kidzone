@@ -1038,6 +1038,12 @@
         <select id="setup-item-category" class="name-input small-input"></select>
       </label>
 
+      <!-- Optional -- copied onto the purchase request too (js/rewards-data.js), so the link is
+           still there in the parent Deliveries queue even if this item is later edited/deleted. -->
+      <label class="setup-field" id="setup-item-url-field">Where did you see this? (optional link)
+        <input type="url" id="setup-item-url" class="name-input small-input" placeholder="https://..." />
+      </label>
+
       <!-- Admin-only preview: this item's price is entered in real dollars (above), then this
            shows what that works out to in coins for each kid, since each kid's allowance gives
            him a different rate. Kids never see any of this, only the resulting coin price. -->
@@ -1528,9 +1534,9 @@
   <script src="js/store.js?v=159"></script>
   <script src="js/voice.js?v=159"></script>
   <script src="js/parent-pin.js?v=159"></script>
-  <script src="js/settings.js?v=163"></script>
+  <script src="js/settings.js?v=164"></script>
   <script src="js/coins.js?v=164"></script>
-  <script src="js/rewards-data.js?v=166"></script>
+  <script src="js/rewards-data.js?v=167"></script>
   <script src="js/profiles.js?v=164"></script>
   <script src="js/guitar-progress.js?v=1"></script>
   <script src="js/templates.js?v=159"></script>
@@ -1556,9 +1562,9 @@
   <script src="js/memory-match-game.js?v=160"></script>
   <script src="js/spot-the-difference-levels.js?v=1"></script>
   <script src="js/spot-the-difference.js?v=1"></script>
-  <script src="js/setup.js?v=171"></script>
+  <script src="js/setup.js?v=172"></script>
   <script src="js/reward-pill.js?v=4"></script>
-  <script src="js/kid-rewards.js?v=183"></script>
+  <script src="js/kid-rewards.js?v=184"></script>
   <script src="js/reward-shop.js?v=1"></script>
   <script src="js/pig-clerk.js?v=6"></script>
   <script src="js/asset-preloader.js?v=1"></script>

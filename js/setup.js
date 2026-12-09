@@ -317,6 +317,8 @@ const Setup = (() => {
     $('setup-item-limit-field').classList.toggle('hidden', kind !== 'store');
     $('setup-item-limit').value = base.limit || '';
     $('setup-item-category-field').classList.toggle('hidden', kind !== 'store');
+    $('setup-item-url-field').classList.toggle('hidden', kind !== 'store');
+    $('setup-item-url').value = base.url || '';
     $('setup-item-coins-field').classList.toggle('hidden', kind !== 'store');
     if (kind === 'store') { renderCategoryOptions(base.category); renderItemCoinsPreview(); }
     $('setup-item-delete-btn').classList.toggle('hidden', isNew);
@@ -848,6 +850,7 @@ const Setup = (() => {
       item.dollarPriceCents = Math.round(dollars * 100);
       item.limit = $('setup-item-limit').value || null;
       item.category = $('setup-item-category').value || null;
+      item.url = $('setup-item-url').value.trim() || null;
     }
     item.name = name;
     item.picture = editPicture;

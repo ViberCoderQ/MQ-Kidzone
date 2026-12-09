@@ -606,7 +606,11 @@ const KidRewards = (() => {
       });
       waitingRequests(p.id).forEach((r) => {
         nD++;
-        deliveries.appendChild(queueRow(p, r.picture, r.name, `🪙 ${r.price}`, [
+        const buttons = [];
+        // Snapshotted from the item at request time (js/rewards-data.js), so the link still
+        // works here even if the item's since been edited or deleted from the store.
+        if (r.url) buttons.push(['🔗 Where to buy', '', () => window.open(r.url, '_blank', 'noopener')]);
+        buttons.push(
           ['Decline', 'no', () => {
             if (!confirm(`Decline ${r.name} for ${p.name}? The ${r.price} coins go back to him.`)) return;
             markRequestDeclined(p.id, r.id);
@@ -617,7 +621,8 @@ const KidRewards = (() => {
             AppBridge.showToast(`✅ ${r.price} coins taken from ${p.name}`, 2200);
             refreshParent();
           }],
-        ]));
+        );
+        deliveries.appendChild(queueRow(p, r.picture, r.name, `🪙 ${r.price}`, buttons));
       });
     });
 

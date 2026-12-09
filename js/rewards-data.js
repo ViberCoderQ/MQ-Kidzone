@@ -22,6 +22,7 @@ function rowToRequestEntry(row) {
   return {
     id: row.id, itemId: row.item_id, name: row.name, picture: row.picture, price: row.price,
     status: row.status, at: row.requested_at, decidedAt: row.decided_at || undefined,
+    url: row.product_url || null,
   };
 }
 
@@ -281,6 +282,7 @@ function requestPurchase(profileId, item, coinsPrice) {
     price: coinsPrice,
     status: 'waiting',
     at: new Date().toISOString(),
+    url: item.url || null,
   };
   const list = requestsCache.get(profileId) || [];
   list.unshift(req);
@@ -289,6 +291,7 @@ function requestPurchase(profileId, item, coinsPrice) {
     supabaseClient.from('store_requests').insert({
       id: req.id, family_id: familyId, kid_id: profileId, item_id: req.itemId,
       name: req.name, picture: req.picture, price: req.price, status: req.status, requested_at: req.at,
+      product_url: req.url,
     }).then(({ error }) => {
       if (error) console.error('[Rewards] could not save purchase request:', error);
     });
