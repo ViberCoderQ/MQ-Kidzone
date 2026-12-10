@@ -13,10 +13,28 @@ const KidRewards = (() => {
     return todaysChoresFor(profile).filter((c) => !choreEntryToday(profile.id, c.id)).length;
   }
 
+  // Renders instantly from whatever's already cached (no wait, no flash of a loading state),
+  // then kicks off a refetch in the background so a chore a parent just approved on a different
+  // iPad (e.g. from the All Kids dashboard) shows up here too -- this screen used to only ever
+  // show whatever was cached at sign-in, so the only way to see another device's change was a
+  // full app reload. Re-renders again once the refetch lands, but only if he hasn't already
+  // navigated off this screen by then.
+  function choresScreenActive() { return $('chores-screen').classList.contains('active'); }
   function openChores() {
     renderChores();
     AppBridge.showScreen('chores-screen');
+    refreshRewardsData()
+      .then(() => { if (choresScreenActive()) renderChores(); })
+      .catch((err) => console.error('[Rewards] could not refresh chores:', err));
   }
+  // Keeps catching up while he's just sitting on the screen too, same 10s cadence and
+  // hidden-tab guard as the All Kids dashboard's own poll (js/all-kids-dashboard.js).
+  setInterval(() => {
+    if (!choresScreenActive() || document.hidden) return;
+    refreshRewardsData()
+      .then(() => { if (choresScreenActive()) renderChores(); })
+      .catch((err) => console.error('[Rewards] could not refresh chores:', err));
+  }, 10000);
 
   const choresVoiceSlot = $('chores-voice-slot');
   choresVoiceSlot.appendChild(Voice.button('My chores. Tap Done when you finish one.'));
@@ -95,8 +113,8 @@ const KidRewards = (() => {
         done.type = 'button';
         done.className = 'done-btn';
         done.textContent = 'Done!';
-        done.addEventListener('click', () => {
-          markChoreDone(profile.id, chore);
+        done.addEventListener('click', async () => {
+          await markChoreDone(profile.id, chore);
           Voice.speak('Great job! Mom or Dad will check it.');
           renderChores();
         });
@@ -184,7 +202,7 @@ const KidRewards = (() => {
       // Tuned via the Chores Layout Tool, against the real background.
       headerX: 0, headerY: 0, headerW: 31,
       headerTextX: 1, headerTextY: -5, headerTextCurve: 82, headerTextSize: 128,
-      bannerX: 0, bannerY: -26.5, bannerW: 60.5,
+      bannerX: 0, bannerY: -26.5, bannerW: 60.5, bannerScale: 100,
       avatarX: -3, avatarY: -3.5, avatarW: 16,
       todayX: 0, todayY: -11, todaySize: 71,
       countX: 0.5, countY: -20.5, countSize: 89,
@@ -195,7 +213,7 @@ const KidRewards = (() => {
       // Tuned via the Chores Layout Tool's device toggle, against the real 4:3 iPad background.
       headerX: 0, headerY: 0, headerW: 40,
       headerTextX: 0, headerTextY: -5, headerTextCurve: 82, headerTextSize: 128,
-      bannerX: 0, bannerY: -19, bannerW: 71.5,
+      bannerX: 0, bannerY: -23, bannerW: 71.5, bannerScale: 90,
       avatarX: -3, avatarY: -4, avatarW: 16,
       todayX: 0, todayY: -11, todaySize: 83,
       countX: 0.5, countY: -19.5, countSize: 105,
@@ -211,6 +229,7 @@ const KidRewards = (() => {
     ['headerTextX', 'cl-header-text-x', '%'], ['headerTextY', 'cl-header-text-y', '%'],
     ['headerTextCurve', 'cl-header-text-curve', ''], ['headerTextSize', 'cl-header-text-size', '%'],
     ['bannerX', 'cl-banner-x', '%'], ['bannerY', 'cl-banner-y', '%'], ['bannerW', 'cl-banner-w', '%'],
+    ['bannerScale', 'cl-banner-scale', '%'],
     ['avatarX', 'cl-avatar-x', '%'], ['avatarY', 'cl-avatar-y', '%'], ['avatarW', 'cl-avatar-w', '%'],
     ['todayX', 'cl-today-x', '%'], ['todayY', 'cl-today-y', '%'], ['todaySize', 'cl-today-size', '%'],
     ['countX', 'cl-count-x', '%'], ['countY', 'cl-count-y', '%'], ['countSize', 'cl-count-size', '%'],
@@ -247,6 +266,7 @@ const KidRewards = (() => {
     root.setProperty(kzcVar('bannerX'), L.bannerX + '%');
     root.setProperty(kzcVar('bannerY'), L.bannerY + '%');
     root.setProperty(kzcVar('bannerW'), L.bannerW + '%');
+    root.setProperty(kzcVar('bannerScale'), L.bannerScale / 100);
     root.setProperty(kzcVar('avatarX'), L.avatarX + '%');
     root.setProperty(kzcVar('avatarY'), L.avatarY + '%');
     root.setProperty(kzcVar('avatarW'), L.avatarW + '%');
@@ -320,7 +340,7 @@ const KidRewards = (() => {
       `  ${kzcVar('headerTextX')}: ${L.headerTextX}%; ${kzcVar('headerTextY')}: ${L.headerTextY}%; ${kzcVar('headerTextSize')}: ${L.headerTextSize / 100};\n` +
       `  /* also update index.html's <path id="kz-chores-sign-arc"> d attribute to: */\n` +
       `  /* d="M 150 270 Q 500 ${270 - L.headerTextCurve} 850 270" */\n` +
-      `  ${kzcVar('bannerX')}: ${L.bannerX}%; ${kzcVar('bannerY')}: ${L.bannerY}%; ${kzcVar('bannerW')}: ${L.bannerW}%;\n` +
+      `  ${kzcVar('bannerX')}: ${L.bannerX}%; ${kzcVar('bannerY')}: ${L.bannerY}%; ${kzcVar('bannerW')}: ${L.bannerW}%; ${kzcVar('bannerScale')}: ${L.bannerScale / 100};\n` +
       `  ${kzcVar('avatarX')}: ${L.avatarX}%; ${kzcVar('avatarY')}: ${L.avatarY}%; ${kzcVar('avatarW')}: ${L.avatarW}%;\n` +
       `  ${kzcVar('todayX')}: ${L.todayX}%; ${kzcVar('todayY')}: ${L.todayY}%; ${kzcVar('todaySize')}: ${L.todaySize / 100};\n` +
       `  ${kzcVar('countX')}: ${L.countX}%; ${kzcVar('countY')}: ${L.countY}%; ${kzcVar('countSize')}: ${L.countSize / 100};\n` +
@@ -499,8 +519,12 @@ const KidRewards = (() => {
     // Items with no coin price for this kid yet -- no real-world price set in Setup, or no
     // allowance set for him yet -- just don't show up here at all, rather than displaying a
     // broken/blank cost.
+    // A "once per kid"/"once for the whole family" item actually disappears once it's gone,
+    // rather than just sitting there blocked -- unlike a day/week limit, which still shows (just
+    // un-tappable) so he can see "oh, I already got my thing today" instead of it vanishing.
     const items = getSettings().store
       .filter((i) => !i.category || i.category === currentStoreCategory)
+      .filter((i) => !['onceKid', 'onceFamily'].includes(i.limit) || !boughtWithinLimit(profile.id, i))
       .map((i) => ({ item: i, coinCost: coinsForDollarPrice(i.dollarPriceCents, profile) }))
       .filter(({ coinCost }) => coinCost != null);
     $('store-empty').classList.toggle('hidden', items.length > 0);
@@ -596,13 +620,17 @@ const KidRewards = (() => {
       waitingChores(p.id).forEach((e) => {
         nA++;
         approvals.appendChild(queueRow(p, e.picture, e.name, `🪙 ${e.coins} · ${dayWord(e.day)}`, [
-          ['Not yet', 'no', () => { notYetChore(p.id, e.id); refreshParent(); }],
+          ['Not yet', 'no', async () => { await notYetChore(p.id, e.id); refreshParent(); }],
           ['Approve', 'yes', () => approve(p, e)],
         ]));
       });
       waitingRequests(p.id).forEach((r) => {
         nD++;
-        deliveries.appendChild(queueRow(p, r.picture, r.name, `🪙 ${r.price}`, [
+        const buttons = [];
+        // Snapshotted from the item at request time (js/rewards-data.js), so the link still
+        // works here even if the item's since been edited or deleted from the store.
+        if (r.url) buttons.push(['🔗 Where to buy', '', () => window.open(r.url, '_blank', 'noopener')]);
+        buttons.push(
           ['Decline', 'no', () => {
             if (!confirm(`Decline ${r.name} for ${p.name}? The ${r.price} coins go back to him.`)) return;
             markRequestDeclined(p.id, r.id);
@@ -613,7 +641,8 @@ const KidRewards = (() => {
             AppBridge.showToast(`✅ ${r.price} coins taken from ${p.name}`, 2200);
             refreshParent();
           }],
-        ]));
+        );
+        deliveries.appendChild(queueRow(p, r.picture, r.name, `🪙 ${r.price}`, buttons));
       });
     });
 
@@ -629,13 +658,13 @@ const KidRewards = (() => {
     el.classList.toggle('hidden', !n);
   }
 
-  function approve(profile, entry) {
+  async function approve(profile, entry) {
     const allowed = choreCoinsAllowedNow(profile.id, entry.coins);
     let payFull = false;
     if (allowed < entry.coins) {
       payFull = confirm(`${profile.name} has reached today's chore coin limit.\n\nOK = pay the full ${entry.coins} coins anyway\nCancel = pay ${allowed} (what's left under the limit)`);
     }
-    const paid = approveChore(profile.id, entry.id, payFull);
+    const paid = await approveChore(profile.id, entry.id, payFull);
     AppBridge.showToast(paid ? `✅ ${profile.name} earned ${coins(paid)}` : `✅ Approved (no coins left today)`, 2200);
     refreshParent();
   }

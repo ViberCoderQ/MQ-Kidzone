@@ -22,7 +22,7 @@ function rowToRequestEntry(row) {
   return {
     id: row.id, itemId: row.item_id, name: row.name, picture: row.picture, price: row.price,
     category: row.category || null, status: row.status, at: row.requested_at,
-    decidedAt: row.decided_at || undefined,
+    decidedAt: row.decided_at || undefined, url: row.product_url || null,
   };
 }
 
@@ -86,7 +86,12 @@ function choreEntryToday(profileId, choreId) {
   return choreEntryForDay(profileId, choreId, localDayKey(new Date()));
 }
 
-function markChoreDone(profileId, chore, day) {
+// Awaited (not fire-and-forget) specifically so a caller can rely on the write having actually
+// landed before doing anything else -- e.g. re-rendering, or (the All Kids dashboard's 10s
+// background poll) refetching from Supabase. A poll that refetches between the local optimistic
+// update and the real write landing would see the OLD row and flip the UI back; awaiting here
+// closes that window instead of leaving it to chance.
+async function markChoreDone(profileId, chore, day) {
   const dayKey = day || localDayKey(new Date());
   if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
   const familyId = ParentAuth.getFamilyId();
@@ -104,13 +109,12 @@ function markChoreDone(profileId, chore, day) {
   list.unshift(entry);
   choreLogCache.set(profileId, list);
   if (familyId) {
-    supabaseClient.from('chore_log').insert({
+    const { error } = await supabaseClient.from('chore_log').insert({
       id: entry.id, family_id: familyId, kid_id: profileId, chore_id: entry.choreId,
       day: entry.day, status: entry.status, name: entry.name, picture: entry.picture,
       coins: entry.coins, done_at: entry.doneAt,
-    }).then(({ error }) => {
-      if (error) console.error('[Rewards] could not save chore completion:', error);
     });
+    if (error) console.error('[Rewards] could not save chore completion:', error);
   }
   return entry;
 }
@@ -120,7 +124,8 @@ function waitingChores(profileId) {
 }
 
 // Approve: pays the chore's coins (up to the chore limit unless `payFull`). Returns coins paid.
-function approveChore(profileId, entryId, payFull) {
+// Awaited for the same reason markChoreDone() is -- see its comment above.
+async function approveChore(profileId, entryId, payFull) {
   const list = choreLogCache.get(profileId) || [];
   const e = list.find((x) => x.id === entryId);
   if (!e || e.status !== 'waiting') return 0;
@@ -134,18 +139,17 @@ function approveChore(profileId, entryId, payFull) {
   e.status = 'approved';
   e.paid = paid;
   e.decidedAt = new Date().toISOString();
-  supabaseClient.from('chore_log').update({ status: 'approved', paid, decided_at: e.decidedAt }).eq('id', entryId).then(({ error }) => {
-    if (error) console.error('[Rewards] could not save chore approval:', error);
-  });
+  const { error } = await supabaseClient.from('chore_log').update({ status: 'approved', paid, decided_at: e.decidedAt }).eq('id', entryId);
+  if (error) console.error('[Rewards] could not save chore approval:', error);
   return paid;
 }
 
-function notYetChore(profileId, entryId) {
+// Awaited for the same reason markChoreDone() is -- see its comment above.
+async function notYetChore(profileId, entryId) {
   const list = choreLogCache.get(profileId) || [];
   choreLogCache.set(profileId, list.filter((x) => x.id !== entryId));
-  supabaseClient.from('chore_log').delete().eq('id', entryId).then(({ error }) => {
-    if (error) console.error('[Rewards] could not remove chore entry:', error);
-  });
+  const { error } = await supabaseClient.from('chore_log').delete().eq('id', entryId);
+  if (error) console.error('[Rewards] could not remove chore entry:', error);
 }
 
 // ---------- All Kids Chores dashboard: admin quick-complete ----------
@@ -158,8 +162,10 @@ function notYetChore(profileId, entryId) {
 // between those two writes landing, it would overwrite the optimistic local 'approved' state with
 // the still-'waiting' row from the server, flashing it back into the admin approval queue even
 // though a parent had already completed it. One insert closes that gap: the row is never 'waiting'
-// in the database to begin with.
-function markChoreDoneAndApprove(profileId, chore, day) {
+// in the database to begin with. Awaited for the same reason markChoreDone() now is -- see its
+// comment above -- so the dashboard's own click handler can wait for this to actually land before
+// re-rendering.
+async function markChoreDoneAndApprove(profileId, chore, day) {
   const dayKey = day || localDayKey(new Date());
   if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
   const familyId = ParentAuth.getFamilyId();
@@ -181,13 +187,12 @@ function markChoreDoneAndApprove(profileId, chore, day) {
   list.unshift(entry);
   choreLogCache.set(profileId, list);
   if (familyId) {
-    supabaseClient.from('chore_log').insert({
+    const { error } = await supabaseClient.from('chore_log').insert({
       id: entry.id, family_id: familyId, kid_id: profileId, chore_id: entry.choreId,
       day: entry.day, status: entry.status, name: entry.name, picture: entry.picture,
       coins: entry.coins, done_at: entry.doneAt, decided_at: entry.decidedAt, paid: entry.paid,
-    }).then(({ error }) => {
-      if (error) console.error('[Rewards] could not save dashboard chore completion:', error);
     });
+    if (error) console.error('[Rewards] could not save dashboard chore completion:', error);
   }
   return entry;
 }
@@ -203,17 +208,19 @@ function markChoreDoneAndApprove(profileId, chore, day) {
 // never shows the "pay full anyway?" popup that flow uses for the daily-limit edge case, since
 // that'd interrupt a fast morning routine on a shared/TV display; a parent who wants to override
 // the limit can still do that from the normal approval queue. Returns the coins actually paid (0
-// if none, e.g. already approved, or the daily limit was already hit).
+// if none, e.g. already approved, or the daily limit was already hit). Awaited (not fire-and-
+// forget), same reason as markChoreDone()/markChoreDoneAndApprove() above -- the All Kids
+// dashboard's own click handler awaits this before re-rendering.
 // `day` (a localDayKey() string, defaults to today) lets the dashboard's day-picker catch up a
 // chore a parent forgot to mark at the time, within its short recent-days window.
-function instantCompleteChore(profileId, chore, day) {
+async function instantCompleteChore(profileId, chore, day) {
   const dayKey = day || localDayKey(new Date());
   const entry = choreEntryForDay(profileId, chore.id, dayKey);
   if (entry) {
     if (entry.status !== 'waiting') return 0;
     return approveChore(profileId, entry.id, false);
   }
-  const created = markChoreDoneAndApprove(profileId, chore, dayKey);
+  const created = await markChoreDoneAndApprove(profileId, chore, dayKey);
   return created ? created.paid : 0;
 }
 
@@ -223,12 +230,12 @@ function instantCompleteChore(profileId, chore, day) {
 // uses, not editing/removing the original payment -- then removes the chore_log entry via the
 // existing notYetChore() so the chore shows up as not-done again, same end state a parent's
 // "Not yet" on a waiting (not yet approved) entry already leaves.
-function unapproveChore(profileId, entryId) {
+async function unapproveChore(profileId, entryId) {
   const list = choreLogCache.get(profileId) || [];
   const e = list.find((x) => x.id === entryId);
   if (!e || e.status !== 'approved') return;
   if (e.paid) addCoinEntry(profileId, { amount: -e.paid, source: 'chores', label: `Undo: ${e.name}`, emoji: choreEmoji(e) });
-  notYetChore(profileId, entryId);
+  await notYetChore(profileId, entryId);
 }
 
 function choreEmoji(e) {
@@ -250,6 +257,14 @@ function loadRequests(profileId) {
   return requestsCache.get(profileId) || [];
 }
 
+// Every kid's purchase requests pooled together -- for a "once for the whole family" item, where
+// whichever kid buys it first has to lock it out for all the others, not just himself.
+// requestsCache already holds every kid's requests (refreshRewardsData() loads the whole
+// family's store_requests up front), so this is just flattening what's already in memory.
+function loadAllRequests() {
+  return [...requestsCache.values()].flat();
+}
+
 // Coins set aside for purchases still waiting for a parent -- they can't be spent twice.
 function reservedCoins(profileId) {
   return loadRequests(profileId).filter((r) => r.status === 'waiting').reduce((s, r) => s + r.price, 0);
@@ -267,8 +282,18 @@ function startOfWeek(d) {
 }
 
 // For items with a "once a day / once a week" limit: has he already bought it this day/week?
+// "onceKid"/"onceFamily" are a standing lock, not a time window -- any past non-declined request
+// (ever, no date check) satisfies it for good. "onceFamily" pools every kid's requests
+// (loadAllRequests()) so whichever kid buys it first locks it out for his siblings too, matching
+// a single real-world item (e.g. one physical book) that can't also sell to someone else.
 function boughtWithinLimit(profileId, item) {
   if (!item.limit) return false;
+  if (item.limit === 'onceKid') {
+    return loadRequests(profileId).some((r) => r.itemId === item.id && r.status !== 'declined');
+  }
+  if (item.limit === 'onceFamily') {
+    return loadAllRequests().some((r) => r.itemId === item.id && r.status !== 'declined');
+  }
   const now = new Date();
   return loadRequests(profileId).some((r) => {
     if (r.itemId !== item.id || r.status === 'declined') return false;
@@ -332,6 +357,7 @@ function requestPurchase(profileId, item, coinsPrice) {
     category: item.category || null,
     status: 'waiting',
     at: new Date().toISOString(),
+    url: item.url || null,
   };
   const list = requestsCache.get(profileId) || [];
   list.unshift(req);
@@ -340,7 +366,7 @@ function requestPurchase(profileId, item, coinsPrice) {
     supabaseClient.from('store_requests').insert({
       id: req.id, family_id: familyId, kid_id: profileId, item_id: req.itemId,
       name: req.name, picture: req.picture, price: req.price, category: req.category,
-      status: req.status, requested_at: req.at,
+      status: req.status, requested_at: req.at, product_url: req.url,
     }).then(({ error }) => {
       if (error) console.error('[Rewards] could not save purchase request:', error);
     });

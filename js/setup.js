@@ -133,7 +133,9 @@ const Setup = (() => {
   // Each category can only be assigned to one pill at a time -- picking it in one <select>
   // disables that <option> in the other 7 until it's freed up again (changed back to "Not set"
   // or reassigned). Saves immediately on change, no separate Done button (there's only one
-  // control per row, unlike the chore/store item editor).
+  // control per row, unlike the chore/store item editor). The category's own purchase-cooldown
+  // setting (once a week, calendar vs. rolling) lives in its own section below
+  // (renderCategoryLimits()), not inline here -- it needs more controls than fit in one row.
   function renderCategories() {
     const box = $('setup-categories-list');
     box.innerHTML = '';
@@ -155,7 +157,7 @@ const Setup = (() => {
         <span class="setup-category-icon-preview" style="${iconUrl ? `background-image:url('${iconUrl}')` : ''}"></span>
         <span class="setup-row-text"><span class="setup-row-name">${esc(label)}</span></span>
         <select class="name-input small-input setup-category-select">${options.join('')}</select>`;
-      row.querySelector('select').addEventListener('change', async (e) => {
+      row.querySelector('.setup-category-select').addEventListener('change', async (e) => {
         const next = { ...getSettings().storePillCategories, [color]: e.target.value || undefined };
         if (!e.target.value) delete next[color];
         const preview = row.querySelector('.setup-category-icon-preview');
@@ -268,7 +270,11 @@ const Setup = (() => {
     }).join(' · ');
   }
   function limitText(item) {
-    return item.limit === 'day' ? 'Once a day' : item.limit === 'week' ? 'Once a week' : 'Any time';
+    if (item.limit === 'day') return 'Once a day';
+    if (item.limit === 'week') return 'Once a week';
+    if (item.limit === 'onceKid') return 'Once per kid, ever';
+    if (item.limit === 'onceFamily') return 'Once for the whole family, ever';
+    return 'Any time';
   }
 
   function renderList(container, items, describe, kind) {
@@ -364,6 +370,8 @@ const Setup = (() => {
     $('setup-item-limit-field').classList.toggle('hidden', kind !== 'store');
     $('setup-item-limit').value = base.limit || '';
     $('setup-item-category-field').classList.toggle('hidden', kind !== 'store');
+    $('setup-item-url-field').classList.toggle('hidden', kind !== 'store');
+    $('setup-item-url').value = base.url || '';
     $('setup-item-coins-field').classList.toggle('hidden', kind !== 'store');
     if (kind === 'store') { renderCategoryOptions(base.category); renderItemCoinsPreview(); }
     $('setup-item-delete-btn').classList.toggle('hidden', isNew);
@@ -895,6 +903,7 @@ const Setup = (() => {
       item.dollarPriceCents = Math.round(dollars * 100);
       item.limit = $('setup-item-limit').value || null;
       item.category = $('setup-item-category').value || null;
+      item.url = $('setup-item-url').value.trim() || null;
     }
     item.name = name;
     item.picture = editPicture;

@@ -100,7 +100,12 @@ html.is-ipad #chores-screen.kz-chores-redesign > .screen-inner {
 #chores-screen.kz-chores-redesign .kz-chores-banner {
   position: absolute; left: 50%; top: 15.5%; width: var(--kzc-banner-w, 60.5%);
   aspect-ratio: 2048 / 754.6; z-index: 2;
-  transform: translateX(-50%) translate(var(--kzc-banner-x, 0%), var(--kzc-banner-y, -26.5%));
+  /* --kzc-banner-scale is a real transform:scale(), separate from the width/aspect-ratio footprint
+     above -- width only changes this box's own layout size, which does NOT shrink a child's
+     fixed-px content (e.g. .kz-chores-fill's stripe pattern) or vw-based clamp() text sizes in
+     proportion. transform:scale() scales the actual painted pixels of everything inside as one
+     unit -- avatar, text, stripe pattern, borders -- regardless of what unit each was sized in. */
+  transform: translateX(-50%) translate(var(--kzc-banner-x, 0%), var(--kzc-banner-y, -26.5%)) scale(var(--kzc-banner-scale, 1));
   transform-origin: center;
 }
 #chores-screen.kz-chores-redesign .kz-chores-banner-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
@@ -255,7 +260,7 @@ html.is-ipad #chores-screen.kz-chores-redesign .kz-chores-sign-label {
 }
 html.is-ipad #chores-screen.kz-chores-redesign .kz-chores-banner {
   width: var(--kzc-banner-w-ipad, 71.5%);
-  transform: translateX(-50%) translate(var(--kzc-banner-x-ipad, 0%), var(--kzc-banner-y-ipad, -19%));
+  transform: translateX(-50%) translate(var(--kzc-banner-x-ipad, 0%), var(--kzc-banner-y-ipad, -19%)) scale(var(--kzc-banner-scale-ipad, 1));
 }
 html.is-ipad #chores-screen.kz-chores-redesign .kz-chores-avatar {
   width: var(--kzc-avatar-w-ipad, 16%);
