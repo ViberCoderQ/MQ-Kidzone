@@ -81,7 +81,7 @@ const hudDraw=draw;draw=function(){hudDraw();addHud();};new MutationObserver(upd
 // prevent detached navigation controls when drawing in edit mode
 const redraw=draw;draw=function(){if(nav&&nav.isConnected)document.querySelector('header').append($('prevF'),$('range'),$('nextF'));redraw();};
 // Keep navigation reachable in layout editor through settings, and enable sound from a user gesture.
-enable().catch(()=>{});stage.addEventListener('pointerdown',()=>{if(!ready&&!editing)enable();},{passive:true});draw();pageFret(0);
+stage.addEventListener('pointerdown',()=>{if(!ready&&!editing)enable();},{passive:true});draw();pageFret(0);
 // V6 guided exercises: original short exercises, no external song transcriptions.
 const easy=makeDialog('easy','Easy Mode');
 const exercises=[{name:'Open string explorer',notes:[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[4,0],[3,0],[2,0],[1,0],[0,0]]},{name:'First three notes',notes:[[5,0],[5,1],[5,3],[5,1],[5,0],[5,1],[5,3],[5,0]]},{name:'Little melody',notes:[[4,1],[4,3],[5,0],[4,3],[4,1],[3,2],[4,1]]}];

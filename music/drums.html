@@ -10,7 +10,7 @@ function clearHat722(){hatPointers.clear();hatLock=false;syncHat()}
 for(const ev of ['pointerup','pointercancel'])window.addEventListener(ev,e=>{if(hatPointers.delete(e.pointerId))syncHat()},true);
 window.addEventListener('blur',clearHat722);document.addEventListener('visibilitychange',()=>{if(document.hidden)clearHat722()});
 $('show722').onchange=e=>{$('test722').style.display=e.target.checked?'block':'none';diag721()};$('lock722').onclick=()=>{hatLock=!hatLock;syncHat()};
-init72().catch(()=>{});window.addEventListener('pointerdown',()=>init72().catch(console.error),{once:true,capture:true});
+window.addEventListener('pointerdown',()=>init72().catch(console.error),{once:true,capture:true});
 
 
 const fingers73=new Map(), locks73=new Map(), drums73=new Set(['snare','highTom','midTom','floorTom']), cym73=new Set(['crash','ride','effect','hihat']);
