@@ -28,6 +28,9 @@
       document.documentElement.classList.toggle('is-ipad', isIpad);
     })();
   </script>
+  <!-- Blocks the browser's right-click/two-finger-tap menu (Back, Forward, Reload, Save As, etc.)
+       app-wide so kids' taps and trackpad gestures never surface it. -->
+  <script>document.addEventListener('contextmenu', function (e) { e.preventDefault(); });</script>
   <meta charset="UTF-8" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -40,16 +43,22 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Kid Zone" />
-  <link rel="stylesheet" href="style.css?v=164" />
+  <!-- Lilita One: the chunky display font used by the Home profile banner's name/coin text
+       (home-overlay.css's .profile-banner-name/-coins) -- no other screen uses a web font yet,
+       so there's no existing @font-face/Google Fonts link to reuse. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=167" />
   <link rel="stylesheet" href="memory-match.css?v=159" />
   <link rel="stylesheet" href="spot-the-difference.css?v=1" />
   <link rel="stylesheet" href="games-carousel.css?v=8" />
   <link rel="stylesheet" href="reading-carousel.css?v=6" />
-  <link rel="stylesheet" href="chores-redesign.css?v=18" />
-  <link rel="stylesheet" href="home-overlay.css?v=26" />
-  <link rel="stylesheet" href="store-intro.css?v=2" />
+  <link rel="stylesheet" href="chores-redesign.css?v=20" />
+  <link rel="stylesheet" href="home-overlay.css?v=32" />
+  <link rel="stylesheet" href="store-intro.css?v=4" />
   <link rel="stylesheet" href="store-items.css?v=12" />
-  <link rel="stylesheet" href="all-kids-dashboard.css?v=4" />
+  <link rel="stylesheet" href="all-kids-dashboard.css?v=5" />
 </head>
 <body>
 
@@ -88,10 +97,13 @@
 
   <!-- ================= Kid home: one tile per section ================= -->
   <section id="home-screen" class="screen">
-    <header class="home-header">
-      <button type="button" class="coin-chip" id="home-coin-chip" aria-label="My coins"><span class="coin-icon">🪙</span><span id="home-coin-count">0</span></button>
-      <button type="button" class="profile-chip" id="home-profile-chip"></button>
-    </header>
+    <div class="profile-banner" id="home-profile-banner">
+      <button type="button" class="profile-banner-avatar" id="home-banner-avatar" aria-label="Sign out"></button>
+      <button type="button" class="profile-banner-name" id="home-profile-chip" aria-label="Sign out"></button>
+      <button type="button" class="profile-banner-coin-btn" id="home-coin-chip" aria-label="My coins">
+        <span class="profile-banner-coins" id="home-coin-count">0</span>
+      </button>
+    </div>
     <div class="screen-inner home-inner">
       <img class="home-logo" src="icons/home-logo.png?v=159" alt="Kid Zone" />
       <div class="section-grid" id="section-grid"></div>
@@ -125,6 +137,7 @@
         <div class="titletext">Today's Chores</div>
         <div class="all">All Kids</div>
       </header>
+      <div class="day-picker"></div>
       <div class="panels"></div>
       <div class="dashboard-message" role="status"></div>
     </main>
@@ -161,7 +174,7 @@
          off (confirmed on a real iPad: kz-chores-home/kz-chores-coins were still inside
          .screen-inner above until this, the one pair left behind when sign/banner/pill-list were
          already moved out). See chores-redesign.css. -->
-    <button type="button" class="kz-chores-home" id="kz-chores-home" aria-label="Back to home">⌂ Home</button>
+    <button type="button" class="kz-chores-home" id="kz-chores-home" aria-label="Back to home"></button>
     <div class="kz-chores-coins" id="kz-chores-coins"></div>
     <div class="kz-chores-sign">
       <img class="kz-chores-sign-img" src="assets/chores/wooden-header.png" alt="" />
@@ -203,7 +216,7 @@
            interactive, just scenery (see store-intro.css). -->
       <div class="store-gift-display" aria-hidden="true"></div>
     </div>
-    <button type="button" class="kz-store-intro-home" id="store-intro-home-btn" aria-label="Back to home">⌂ Home</button>
+    <button type="button" class="kz-store-intro-home" id="store-intro-home-btn" aria-label="Back to home"></button>
   </section>
 
   <!-- ================= Store (kid) ================= -->
@@ -951,6 +964,12 @@
         <p class="parent-card-note">Pick which category shows on each button in the boys' Reward Shop. Each category can only
           go on one pill -- picking one here removes it from the others until you free it up again.</p>
         <div class="setup-list" id="setup-categories-list"></div>
+
+        <h3 class="parent-card-title">Category purchase limits</h3>
+        <p class="parent-card-note">Limit an entire category to once a week -- e.g. only one Sweets purchase a week, no matter
+          which item. "Calendar week" resets on whichever day you pick; "Rolling 7 days from delivery" instead waits a full
+          week from when you actually hand the last one over.</p>
+        <div class="setup-list" id="setup-category-limits-list"></div>
       </div>
 
       <div class="setup-panel hidden" data-panel="coins">
@@ -1522,9 +1541,9 @@
   <script src="js/store.js?v=159"></script>
   <script src="js/voice.js?v=159"></script>
   <script src="js/parent-pin.js?v=159"></script>
-  <script src="js/settings.js?v=161"></script>
-  <script src="js/coins.js?v=163"></script>
-  <script src="js/rewards-data.js?v=162"></script>
+  <script src="js/settings.js?v=163"></script>
+  <script src="js/coins.js?v=164"></script>
+  <script src="js/rewards-data.js?v=166"></script>
   <script src="js/profiles.js?v=164"></script>
   <script src="js/guitar-progress.js?v=1"></script>
   <script src="js/templates.js?v=159"></script>
@@ -1538,8 +1557,9 @@
   <script src="js/canvas-engine.js?v=159"></script>
   <script src="js/gallery.js?v=159"></script>
   <script src="js/backup.js?v=159"></script>
-  <script src="js/app.js?v=163"></script>
-  <script src="js/all-kids-dashboard.js?v=4"></script>
+  <script src="js/profile-banner.js?v=1"></script>
+  <script src="js/app.js?v=167"></script>
+  <script src="js/all-kids-dashboard.js?v=5"></script>
   <script src="js/music.js?v=1"></script>
   <script src="js/math-content.js?v=159"></script>
   <script src="js/learning.js?v=159"></script>
@@ -1550,7 +1570,7 @@
   <script src="js/memory-match-game.js?v=160"></script>
   <script src="js/spot-the-difference-levels.js?v=1"></script>
   <script src="js/spot-the-difference.js?v=1"></script>
-  <script src="js/setup.js?v=167"></script>
+  <script src="js/setup.js?v=170"></script>
   <script src="js/reward-pill.js?v=4"></script>
   <script src="js/kid-rewards.js?v=182"></script>
   <script src="js/reward-shop.js?v=1"></script>
@@ -1562,6 +1582,6 @@
   <script src="games-carousel.js?v=2"></script>
   <script src="reading-carousel.js?v=2"></script>
   <script src="js/games.js?v=161"></script>
-  <script src="js/home-overlay.js?v=26"></script>
+  <script src="js/home-overlay.js?v=33"></script>
 </body>
 </html>

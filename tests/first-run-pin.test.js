@@ -1,0 +1,35 @@
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const [appDir, shots] = process.argv.slice(2);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+require('fs').mkdirSync(process.argv[3] || require('os').tmpdir(), { recursive: true });
+(async () => {
+  const server = spawn('node', [appDir + '/serve.js'], { stdio: 'ignore' });
+  await sleep(800);
+  const browser = await chromium.launch();
+  const page = await (await browser.newContext({ viewport: { width: 1024, height: 768 } })).newPage();
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  const keys = async (s) => { for (const k of s) { await page.click(`.pin-key:text-is("${k}")`); await sleep(40); } await sleep(300); };
+  await page.goto('http://localhost:8791/'); await sleep(900);
+  await page.screenshot({ path: shots + '/1-first-run.png' });
+  await page.click('#first-run-btn'); await sleep(200);
+  await page.screenshot({ path: shots + '/2-create-pin.png' });
+  await keys('48264826');
+  await page.screenshot({ path: shots + '/3-welcome.png' });
+  console.log('welcome visible:', await page.isVisible('#parent-welcome-card'));
+  await page.click('#welcome-add-kid-btn'); await page.fill('#new-profile-name', 'Finn'); await page.click('#new-profile-create-btn'); await sleep(300);
+  console.log('welcome after add:', await page.isVisible('#parent-welcome-card'), '| toast:', await page.textContent('#toast'));
+  // change PIN from the header
+  await page.click('#header-change-pin-btn'); await sleep(200);
+  console.log('change title:', await page.textContent('#pin-title'), '|', await page.textContent('#pin-message'));
+  await keys('4826'); console.log('step:', await page.textContent('#pin-message'));
+  await keys('11331133');
+  console.log('toast:', await page.textContent('#toast'));
+  await page.click('#parent-lock-btn'); await sleep(300);
+  console.log('first-run hidden now:', await page.isHidden('#first-run'), '| keyboard shown:', await page.isVisible('#abc-keyboard'));
+  await page.click('#parent-entry-btn'); await keys('1133');
+  console.log('new PIN works:', await page.isVisible('#parent-screen'));
+  await page.screenshot({ path: shots + '/4-parent-header.png' });
+  console.log('ERRORS:', errors.length ? errors : 'none');
+  await browser.close(); server.kill();
+})();

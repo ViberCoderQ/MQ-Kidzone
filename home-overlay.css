@@ -148,8 +148,8 @@ html.is-ipad #home-screen.kz-art-home .home-inner {
 /* Parent gear: a standalone sprite (icons/home-buttons/settings.png, ~1402x1122, ~1.25:1),
    same CSS-var-driven left/top/width + fixed aspect-ratio pattern as the section-grid buttons
    above, and included in the Button Layout Tool (Grown-ups > Home Screen Buttons). Moved to be
-   a sibling of .home-inner in the markup (not a child of it) -- same as .home-header right
-   above -- so it's pinned to the true, always-fully-visible #home-screen instead of the
+   a sibling of .home-inner in the markup (not a child of it) -- same as .profile-banner below
+   -- so it's pinned to the true, always-fully-visible #home-screen instead of the
    locked/cropped art box. Generic chrome, not tied to any specific part of the scene, so unlike
    the family photo above it doesn't need to track the art at all, and this way it can never be
    cropped off on a ratio mismatch no matter how severe. Click handler reuses the existing
@@ -201,9 +201,101 @@ html.is-ipad #home-screen.kz-art-home #home-parent-settings {
   left: var(--kzb-settings-x-ipad, 92%); top: var(--kzb-settings-y-ipad, 2%); width: var(--kzb-settings-w-ipad, 6.8%);
 }
 
-/* Coin/profile chips float over the artwork instead of pushing it down. Not part of the
-   supplied art -- position only, not tied to the button-map coordinate space. */
-#home-screen.kz-art-home .home-header {
-  z-index: 7; position: absolute; top: 2%; left: 2%; right: 20%; pointer-events: none;
+/* Profile banner V2: circular photo/initial + name (top pill) + coin count (bottom pill), drawn
+   over assets/profile-banner/banner.png (2172x724, ~3:1). Avatar and name are now two
+   INDEPENDENT buttons, both direct children of .profile-banner (not one nested inside the
+   other, like the V1 banner this replaces) -- simpler, and means their x/y/w below are plain
+   banner-relative percentages with no button-box rescaling needed. Same CSS-var-driven x/y/w +
+   Button Layout Tool pattern as every other Home button (see the games/coloring/.../settings
+   rules above) -- see js/home-overlay.js's profile-banner-avatar/-name/-coins BUTTONS entries.
+   container-type: inline-size turns the banner's own rendered width into `cqw` units below, so
+   the name/coin font sizes scale automatically with however big the Layout Tool makes the whole
+   banner, with no extra JS needed to keep them in sync. */
+#home-screen.kz-art-home .profile-banner {
+  position: absolute; z-index: 7; aspect-ratio: 2172 / 724; container-type: inline-size;
+  left: var(--kzb-profile-banner-x, 2%); top: var(--kzb-profile-banner-y, 2%); width: var(--kzb-profile-banner-w, 28%);
+  background-image: url('assets/profile-banner/banner.png'); background-size: 100% 100%;
+  background-repeat: no-repeat; background-position: center;
 }
-#home-screen.kz-art-home .home-header button { pointer-events: auto; }
+html.is-ipad #home-screen.kz-art-home .profile-banner {
+  left: var(--kzb-profile-banner-x-ipad, 2%); top: var(--kzb-profile-banner-y-ipad, 2%);
+  width: var(--kzb-profile-banner-w-ipad, 30%);
+}
+
+#home-screen.kz-art-home .profile-banner-avatar,
+#home-screen.kz-art-home .profile-banner-name,
+#home-screen.kz-art-home .profile-banner-coin-btn {
+  position: absolute; border: 0; background: transparent; cursor: pointer; padding: 0; margin: 0;
+  -webkit-tap-highlight-color: transparent; display: flex; align-items: center; justify-content: center;
+}
+#home-screen.kz-art-home .profile-banner-avatar:hover,
+#home-screen.kz-art-home .profile-banner-avatar:focus-visible,
+#home-screen.kz-art-home .profile-banner-name:hover,
+#home-screen.kz-art-home .profile-banner-name:focus-visible,
+#home-screen.kz-art-home .profile-banner-coin-btn:hover,
+#home-screen.kz-art-home .profile-banner-coin-btn:focus-visible {
+  outline: none; background-color: transparent;
+}
+
+#home-screen.kz-art-home .profile-banner-avatar {
+  aspect-ratio: 1; border-radius: 50%; overflow: hidden; container-type: inline-size;
+  background: var(--avatar-color, var(--accent));
+  left: var(--kzb-profile-banner-avatar-x, 5.8471%); top: var(--kzb-profile-banner-avatar-y, 12.0166%);
+  width: var(--kzb-profile-banner-avatar-w, 25.1842%);
+}
+html.is-ipad #home-screen.kz-art-home .profile-banner-avatar {
+  left: var(--kzb-profile-banner-avatar-x-ipad, 5.8471%); top: var(--kzb-profile-banner-avatar-y-ipad, 12.0166%);
+  width: var(--kzb-profile-banner-avatar-w-ipad, 25.1842%);
+}
+#home-screen.kz-art-home .profile-banner-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#home-screen.kz-art-home .profile-banner-avatar .profile-avatar-fallback {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 800; font-size: 50cqw;
+}
+
+/* Name button's own HEIGHT, fixed (not individually tunable, unlike x/y/width below) -- just
+   tall enough to comfortably cover the top pill regardless of where the text sits inside it
+   (flex centers it, so nudging x/y/size below never leaves it off-center in its own hit area).
+   Coin button's box is the full "coin badge + pill" target (regions.json's coinHit), entirely
+   fixed -- it's just a hit area, nothing visible of its own; #home-coin-count (the number) is
+   positioned INSIDE it below, as a % of THIS box, not of the whole banner, same reasoning as the
+   V1 banner this replaces. */
+#home-screen.kz-art-home .profile-banner-name { height: 27.3481%; }
+#home-screen.kz-art-home .profile-banner-coin-btn { left: 35.9116%; top: 53.8674%; width: 56.9982%; height: 32.3204%; }
+
+#home-screen.kz-art-home .profile-banner-name,
+#home-screen.kz-art-home .profile-banner-coins {
+  /* white-space:nowrap + overflow:hidden stay regardless of look -- fitBannerText() (js/
+     profile-banner.js) depends on scrollWidth/clientWidth staying comparable on one line. Color/
+     outline/shadow/font-family all read from the shared --kzb-profile-text-* vars the Layout
+     Tool's style controls write (js/home-overlay.js's STYLE_CONTROLS) -- one set for both, not
+     per-element, since a grown-up tuning "how the banner looks" almost certainly wants the name
+     and coin count to match. */
+  white-space: nowrap; overflow: hidden; text-align: center; line-height: 1; font-weight: 400;
+  color: var(--kzb-profile-text-color, #ffffff); paint-order: stroke fill;
+  -webkit-text-stroke: var(--kzb-profile-text-outline-w, 4px) var(--kzb-profile-text-outline-color, #020203);
+  text-shadow: var(--kzb-profile-text-shadow, none);
+}
+#home-screen.kz-art-home .profile-banner-name {
+  left: var(--kzb-profile-banner-name-x, 39.2726%); top: var(--kzb-profile-banner-name-y, 17.9558%);
+  width: var(--kzb-profile-banner-name-w, 50.8%);
+  font-family: var(--kzb-profile-name-font, 'Lilita One'), sans-serif;
+  font-size: calc(var(--kzb-profile-banner-name-size, 10) * 1cqw);
+}
+html.is-ipad #home-screen.kz-art-home .profile-banner-name {
+  left: var(--kzb-profile-banner-name-x-ipad, 39.2726%); top: var(--kzb-profile-banner-name-y-ipad, 17.9558%);
+  width: var(--kzb-profile-banner-name-w-ipad, 50.8%);
+  font-size: calc(var(--kzb-profile-banner-name-size-ipad, 10) * 1cqw);
+}
+#home-screen.kz-art-home .profile-banner-coins {
+  position: absolute; height: 55.5556%; display: flex; align-items: center; justify-content: center;
+  left: var(--kzb-profile-banner-coins-x, 35.2989%); top: var(--kzb-profile-banner-coins-y, 22.2%);
+  width: var(--kzb-profile-banner-coins-w, 51.9%);
+  font-family: var(--kzb-profile-coins-font, 'Lilita One'), sans-serif;
+  font-size: calc(var(--kzb-profile-banner-coins-size, 7) * 1cqw);
+}
+html.is-ipad #home-screen.kz-art-home .profile-banner-coins {
+  left: var(--kzb-profile-banner-coins-x-ipad, 35.2989%); top: var(--kzb-profile-banner-coins-y-ipad, 22.2222%);
+  width: var(--kzb-profile-banner-coins-w-ipad, 57.1082%);
+  font-size: calc(var(--kzb-profile-banner-coins-size-ipad, 7) * 1cqw);
+}

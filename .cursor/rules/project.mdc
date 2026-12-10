@@ -1,0 +1,14 @@
+---
+description: Learn & Play project rules (kids' learning + rewards web app for iPads)
+alwaysApply: true
+---
+
+Read `HANDOFF.md`, `docs/ARCHITECTURE.md` and `docs/DATA.md` before larger changes. Full rules are in `AGENTS.md`. The essentials:
+
+- Plain HTML/CSS/JS in classic `<script>` tags, shared global scope. No build step, framework or runtime npm dependency (deploy = drag the folder to Netlify).
+- On every change: bump `?v=NN` on all script/CSS tags in `index.html` and `CACHE` in `sw.js`; add new files to `CORE` in `sw.js`.
+- Kid-facing UI: pictures plus a `Voice.button(...)` on everything (the kids can't read), big tap targets, gentle feedback.
+- Coins only through `earnCoins` / `addCoinEntry`; chores pay on parent Approve; store coins are set aside until Paid; respect daily limits.
+- Device data uses `family-app.` keys (included in Backup); nothing personal or the PIN in `data/settings.json` (public on Netlify).
+- Setup and the photo editor are central-computer only (`window.showDirectoryPicker`).
+- Test with `node tests/run-all.js` (Playwright, headless Chromium at iPad sizes); check `tests/screenshots/` after UI changes.

@@ -21,7 +21,8 @@ function rowToChoreLogEntry(row) {
 function rowToRequestEntry(row) {
   return {
     id: row.id, itemId: row.item_id, name: row.name, picture: row.picture, price: row.price,
-    status: row.status, at: row.requested_at, decidedAt: row.decided_at || undefined,
+    category: row.category || null, status: row.status, at: row.requested_at,
+    decidedAt: row.decided_at || undefined,
   };
 }
 
@@ -68,23 +69,31 @@ function todaysChoresFor(profile, date) {
   const weekday = d.getDay();
   return getSettings().chores.filter((c) => {
     const forHim = !c.kids || !c.kids.length || c.kids.includes(profile.id);
-    const today = !c.days || !c.days.length || c.days.includes(weekday);
+    const days = choreDaysForKid(c, profile.id);
+    const today = !days.length || days.includes(weekday);
     return forHim && today;
   });
 }
 
-function choreEntryToday(profileId, choreId) {
-  const today = localDayKey(new Date());
-  return loadChoreLog(profileId).find((e) => e.choreId === choreId && e.day === today) || null;
+// `day` is a localDayKey() string -- defaults to today, but the All Kids dashboard's
+// day-picker (js/all-kids-dashboard.js) passes a recent past day so a parent can catch up a
+// chore he forgot to tap at the time.
+function choreEntryForDay(profileId, choreId, day) {
+  return loadChoreLog(profileId).find((e) => e.choreId === choreId && e.day === day) || null;
 }
 
-function markChoreDone(profileId, chore) {
-  if (choreEntryToday(profileId, chore.id)) return null;
+function choreEntryToday(profileId, choreId) {
+  return choreEntryForDay(profileId, choreId, localDayKey(new Date()));
+}
+
+function markChoreDone(profileId, chore, day) {
+  const dayKey = day || localDayKey(new Date());
+  if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
   const familyId = ParentAuth.getFamilyId();
   const entry = {
     id: crypto.randomUUID(),
     choreId: chore.id,
-    day: localDayKey(new Date()),
+    day: dayKey,
     status: 'waiting',
     name: chore.name,
     picture: chore.picture,
@@ -140,19 +149,72 @@ function notYetChore(profileId, entryId) {
 }
 
 // ---------- All Kids Chores dashboard: admin quick-complete ----------
+// Dashboard-only counterpart to markChoreDone(): writes the chore_log row already 'approved', in
+// one insert, instead of markChoreDone's always-'waiting' row. A fresh dashboard tap (the kid never
+// touched this chore first) is a parent standing right there approving it on the spot -- it should
+// never pass through "Waiting for approval" at all, not even for an instant. The old path did this
+// as insert-'waiting'-then-update-'approved' (two separate, unawaited Supabase calls) -- if the
+// All Kids Dashboard's own background poll (see its refresh()) refetched chore_log in the gap
+// between those two writes landing, it would overwrite the optimistic local 'approved' state with
+// the still-'waiting' row from the server, flashing it back into the admin approval queue even
+// though a parent had already completed it. One insert closes that gap: the row is never 'waiting'
+// in the database to begin with.
+function markChoreDoneAndApprove(profileId, chore, day) {
+  const dayKey = day || localDayKey(new Date());
+  if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
+  const familyId = ParentAuth.getFamilyId();
+  const paid = earnCoins(profileId, 'chores', { label: `Chore: ${chore.name}`, emoji: choreEmoji(chore), amount: chore.coins }).amount;
+  const now = new Date().toISOString();
+  const entry = {
+    id: crypto.randomUUID(),
+    choreId: chore.id,
+    day: dayKey,
+    status: 'approved',
+    name: chore.name,
+    picture: chore.picture,
+    coins: chore.coins,
+    doneAt: now,
+    decidedAt: now,
+    paid,
+  };
+  const list = choreLogCache.get(profileId) || [];
+  list.unshift(entry);
+  choreLogCache.set(profileId, list);
+  if (familyId) {
+    supabaseClient.from('chore_log').insert({
+      id: entry.id, family_id: familyId, kid_id: profileId, chore_id: entry.choreId,
+      day: entry.day, status: entry.status, name: entry.name, picture: entry.picture,
+      coins: entry.coins, done_at: entry.doneAt, decided_at: entry.decidedAt, paid: entry.paid,
+    }).then(({ error }) => {
+      if (error) console.error('[Rewards] could not save dashboard chore completion:', error);
+    });
+  }
+  return entry;
+}
+
 // A parent standing right there watching a kid finish a chore can mark it straight to approved
-// from the dashboard, instead of the normal two-step "kid taps Done, parent approves later" --
-// this just runs both existing steps back to back. Always earn-capped (payFull=false), same as
-// the approval queue's own default -- deliberately never shows the "pay full anyway?" popup that
-// flow uses for the daily-limit edge case, since that'd interrupt a fast morning routine on a
-// shared/TV display; a parent who wants to override the limit can still do that from the normal
-// approval queue. Returns the coins actually paid (0 if none, e.g. already logged by the kid and
-// approved, or the daily limit was already hit).
-function instantCompleteChore(profileId, chore) {
-  let entry = choreEntryToday(profileId, chore.id);
-  if (!entry) entry = markChoreDone(profileId, chore);
-  if (!entry || entry.status !== 'waiting') return 0;
-  return approveChore(profileId, entry.id, false);
+// from the dashboard, instead of the normal two-step "kid taps Done, parent approves later". Two
+// cases: the kid already tapped Done himself (entry exists, status 'waiting') -- that one's
+// already "sent to the admin" and this just approves it the same way the admin queue's own
+// Approve button would, removing it from that queue; or the parent is completing it fresh from
+// the dashboard (no entry yet) -- that one skips "waiting" entirely via
+// markChoreDoneAndApprove() above, so it's never sent to the admin queue at all. Either way,
+// always earn-capped (payFull=false), same as the approval queue's own default -- deliberately
+// never shows the "pay full anyway?" popup that flow uses for the daily-limit edge case, since
+// that'd interrupt a fast morning routine on a shared/TV display; a parent who wants to override
+// the limit can still do that from the normal approval queue. Returns the coins actually paid (0
+// if none, e.g. already approved, or the daily limit was already hit).
+// `day` (a localDayKey() string, defaults to today) lets the dashboard's day-picker catch up a
+// chore a parent forgot to mark at the time, within its short recent-days window.
+function instantCompleteChore(profileId, chore, day) {
+  const dayKey = day || localDayKey(new Date());
+  const entry = choreEntryForDay(profileId, chore.id, dayKey);
+  if (entry) {
+    if (entry.status !== 'waiting') return 0;
+    return approveChore(profileId, entry.id, false);
+  }
+  const created = markChoreDoneAndApprove(profileId, chore, dayKey);
+  return created ? created.paid : 0;
 }
 
 // Reverses an instantCompleteChore tap (admin mode toggles a completed chore back to not-done,
@@ -216,12 +278,50 @@ function boughtWithinLimit(profileId, item) {
   });
 }
 
+// Same Y/M/D-at-midnight truncation as startOfWeek() above, but the reset day is whichever weekday
+// a grown-up picked (Setup > Reward Shop > category limits) instead of startOfWeek()'s fixed
+// Monday. startDay is a JS day number, Sunday = 0.
+function startOfCustomWeek(d, startDay) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const back = (x.getDay() - startDay + 7) % 7;
+  x.setDate(x.getDate() - back);
+  return x;
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// For a whole Reward Shop category with a "once a week" limit (Setup > Reward Shop tab, not the
+// per-item limit above): has he already got one from this category this week, or still waiting on
+// one? A still-waiting (not yet delivered) request always blocks a second one from the same
+// category, regardless of window type -- he can't have two outstanding asks from a once-a-week
+// category at once. Once delivered (status 'paid'), 'calendar' mode checks the request date
+// against the configured weekly reset day, same idea as boughtWithinLimit's week case above;
+// 'rolling' mode instead counts 7 days from decidedAt -- when a parent actually marked it
+// delivered -- since the whole point of that mode is "a week from when he got it", not from
+// whenever he happened to ask.
+function categoryWithinLimit(profileId, category) {
+  if (!category) return false;
+  const cfg = (getSettings().categoryLimits || {})[category];
+  if (!cfg || cfg.limit !== 'week') return false;
+  const now = new Date();
+  return loadRequests(profileId).some((r) => {
+    if (r.category !== category || r.status === 'declined') return false;
+    if (r.status === 'waiting') return true;
+    if (cfg.windowType === 'rolling') {
+      const deliveredAt = new Date(r.decidedAt || r.at);
+      return (now - deliveredAt) < WEEK_MS;
+    }
+    return new Date(r.at) >= startOfCustomWeek(now, cfg.weekStartDay || 0);
+  });
+}
+
 // coinsPrice: the coin price the kid was just shown (see coinsForDollarPrice() in js/coins.js) --
 // passed in rather than read off item.dollarPriceCents here, so what gets charged is exactly what
 // he saw on the buy-confirm screen a moment ago, even if a grown-up changes the real-world price or
 // his allowance in between.
 function requestPurchase(profileId, item, coinsPrice) {
-  if (coinsPrice == null || spendableCoins(profileId) < coinsPrice || boughtWithinLimit(profileId, item)) return null;
+  if (coinsPrice == null || spendableCoins(profileId) < coinsPrice
+    || boughtWithinLimit(profileId, item) || categoryWithinLimit(profileId, item.category)) return null;
   const familyId = ParentAuth.getFamilyId();
   const req = {
     id: crypto.randomUUID(),
@@ -229,6 +329,7 @@ function requestPurchase(profileId, item, coinsPrice) {
     name: item.name,
     picture: item.picture,
     price: coinsPrice,
+    category: item.category || null,
     status: 'waiting',
     at: new Date().toISOString(),
   };
@@ -238,7 +339,8 @@ function requestPurchase(profileId, item, coinsPrice) {
   if (familyId) {
     supabaseClient.from('store_requests').insert({
       id: req.id, family_id: familyId, kid_id: profileId, item_id: req.itemId,
-      name: req.name, picture: req.picture, price: req.price, status: req.status, requested_at: req.at,
+      name: req.name, picture: req.picture, price: req.price, category: req.category,
+      status: req.status, requested_at: req.at,
     }).then(({ error }) => {
       if (error) console.error('[Rewards] could not save purchase request:', error);
     });

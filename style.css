@@ -182,23 +182,6 @@ input {
 }
 
 /* ---- home screen ---- */
-.home-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.75rem 1rem 0;
-}
-
-.profile-chip {
-  display: flex;
-  align-items: center;
-  padding: 0.35rem 0.9rem 0.35rem 0.35rem;
-  border-radius: 999px;
-  background: var(--card-bg);
-  box-shadow: var(--shadow);
-  font-weight: 700;
-}
-
 .home-inner {
   justify-content: center;
   flex: 1;
@@ -1594,7 +1577,6 @@ input {
   font-weight: 800;
 }
 .coin-icon { font-size: 1.6rem; }
-.chip-bye { margin-left: 0.4rem; }
 
 .coin-balance {
   display: flex;
@@ -1784,6 +1766,14 @@ img.pic { object-fit: cover; border-radius: 14px; background: #fff; }
   flex: none; width: 44px; height: 44px; border-radius: 10px;
   background-color: #f1f1f1; background-repeat: no-repeat; background-position: center; background-size: contain;
 }
+/* Category purchase limit rows (Setup > Reward Shop): the main "Any time / Once a week" select
+   sits inline like every other setup-row, but the window-type + reset-day sub-controls only
+   appear once a limit is turned on -- setup-row-wrap lets them drop to their own full-width line
+   (flex-basis: 100%) instead of fighting the row's other children for space. */
+.setup-row-wrap { flex-wrap: wrap; }
+.setup-category-limit-select { flex: none; width: auto; min-width: 9rem; }
+.setup-category-limit-extra { flex-basis: 100%; display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.setup-category-limit-type, .setup-category-limit-start { flex: none; width: auto; min-width: 12rem; }
 .vs-btn {
   flex: none;
   width: auto;
@@ -2606,6 +2596,9 @@ img.pic { object-fit: cover; border-radius: 14px; background: #fff; }
   font-weight: 700;
 }
 .setup-chip.on { background: #2ecc71; border-color: #2ecc71; color: #fff; }
+.setup-chips.setup-days-grouped { flex-direction: column; align-items: stretch; gap: 0.7rem; }
+.setup-days-kid-group { display: flex; flex-direction: column; gap: 0.35rem; }
+.setup-days-kid-name { font-weight: 700; font-size: 0.85rem; opacity: 0.7; }
 select.name-input { text-align: left; background: #fff; }
 
 /* ---- bigger pictures ---- */

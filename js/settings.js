@@ -26,6 +26,7 @@ let currentCoinRules = normalizeCoinRules(null);
 let currentHomePhotoSizePct = 36;
 let currentHomePhotoUrl = null;
 let currentStorePillCategories = {};
+let currentCategoryLimits = {};
 
 let settingsReadyResolve;
 const settingsReady = new Promise((r) => { settingsReadyResolve = r; });
@@ -52,8 +53,30 @@ function normalizeStorePillCategories(raw) {
   return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? { ...raw } : {};
 }
 
+// Keyed by category name (js/setup.js's CATEGORY_OPTIONS) -> { limit: 'week', windowType:
+// 'calendar' | 'rolling', weekStartDay: 0-6 }. windowType/weekStartDay only matter once limit is
+// set: 'calendar' resets on weekStartDay (a JS day number, Sunday = 0, same convention as the
+// chores day-picker); 'rolling' instead means "7 days since a parent marked the last one from this
+// category delivered" (see categoryWithinLimit() in js/rewards-data.js). Unknown shape, or an
+// entry missing limit: 'week', just drops that category -- same "nothing set yet" fallback as
+// normalizeStorePillCategories above.
+function normalizeCategoryLimits(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  Object.entries(raw).forEach(([name, cfg]) => {
+    if (!cfg || cfg.limit !== 'week') return;
+    const weekStartDay = Number(cfg.weekStartDay);
+    out[name] = {
+      limit: 'week',
+      windowType: cfg.windowType === 'rolling' ? 'rolling' : 'calendar',
+      weekStartDay: Number.isInteger(weekStartDay) && weekStartDay >= 0 && weekStartDay <= 6 ? weekStartDay : 0,
+    };
+  });
+  return out;
+}
+
 function rowToChore(row) {
-  return { id: row.id, name: row.name, picture: row.picture, coins: row.coins, kids: row.kid_ids || [], days: row.days || [] };
+  return { id: row.id, name: row.name, picture: row.picture, coins: row.coins, kids: row.kid_ids || [], days: row.days || [], kidDays: row.kid_days || {} };
 }
 function rowToStoreItem(row) {
   return {
@@ -70,24 +93,27 @@ async function refreshSharedData() {
     currentStore = [];
     currentCoinRules = normalizeCoinRules(null);
     currentStorePillCategories = {};
+    currentCategoryLimits = {};
     return;
   }
-  // store_pill_categories is queried separately from the rest of the family row on purpose --
-  // it's a newer column that needs supabase-store-pill-categories.sql run against Supabase
-  // before it exists there. Selecting an unknown column fails the WHOLE query in Postgrest, so
-  // bundling it with coin_rules/home_photo_* would take those down too on any family that
-  // hasn't been migrated yet. Keeping it a separate request means a missing column only ever
-  // costs this one feature, never the established ones.
-  const [choresRes, storeRes, familyRes, pillCategoriesRes] = await Promise.all([
+  // store_pill_categories/category_limits are queried separately from the rest of the family row
+  // on purpose -- they're newer columns that need their own migration run against Supabase before
+  // they exist there. Selecting an unknown column fails the WHOLE query in Postgrest, so bundling
+  // them with coin_rules/home_photo_* would take those down too on any family that hasn't been
+  // migrated yet. Keeping each a separate request means a missing column only ever costs that one
+  // feature, never the established ones.
+  const [choresRes, storeRes, familyRes, pillCategoriesRes, categoryLimitsRes] = await Promise.all([
     supabaseClient.from('chores').select('*').eq('family_id', familyId).order('created_at'),
     supabaseClient.from('store_items').select('*').eq('family_id', familyId).order('created_at'),
     supabaseClient.from('families').select('coin_rules, home_photo_size_pct, home_photo_url').eq('id', familyId).single(),
     supabaseClient.from('families').select('store_pill_categories').eq('id', familyId).single(),
+    supabaseClient.from('families').select('category_limits').eq('id', familyId).single(),
   ]);
   if (choresRes.error) console.error('[Settings] could not load chores:', choresRes.error);
   if (storeRes.error) console.error('[Settings] could not load store items:', storeRes.error);
   if (familyRes.error) console.error('[Settings] could not load coin rules:', familyRes.error);
   if (pillCategoriesRes.error) console.error('[Settings] could not load reward shop categories -- has supabase-store-pill-categories.sql been run yet?', pillCategoriesRes.error);
+  if (categoryLimitsRes.error) console.error('[Settings] could not load reward shop category limits -- has supabase-category-limits.sql been run yet?', categoryLimitsRes.error);
   currentChores = (choresRes.data || []).map(rowToChore);
   currentStore = (storeRes.data || []).map(rowToStoreItem);
   currentCoinRules = normalizeCoinRules(familyRes.data ? familyRes.data.coin_rules : null);
@@ -95,6 +121,7 @@ async function refreshSharedData() {
   if (Number.isFinite(syncedSize) && syncedSize > 0) currentHomePhotoSizePct = syncedSize;
   currentHomePhotoUrl = (familyRes.data && familyRes.data.home_photo_url) || null;
   currentStorePillCategories = normalizeStorePillCategories(pillCategoriesRes.data ? pillCategoriesRes.data.store_pill_categories : null);
+  currentCategoryLimits = normalizeCategoryLimits(categoryLimitsRes.data ? categoryLimitsRes.data.category_limits : null);
 }
 
 ParentAuth.onChange(async () => {
@@ -104,7 +131,10 @@ ParentAuth.onChange(async () => {
 });
 
 function getSettings() {
-  return { chores: currentChores, store: currentStore, coinRules: currentCoinRules, storePillCategories: currentStorePillCategories };
+  return {
+    chores: currentChores, store: currentStore, coinRules: currentCoinRules,
+    storePillCategories: currentStorePillCategories, categoryLimits: currentCategoryLimits,
+  };
 }
 
 // Coin rules with labels attached, e.g. getCoinRules().sections.coloring.perItem
@@ -131,6 +161,14 @@ async function saveStorePillCategories(categories) {
   if (!familyId) throw new Error('Sign in to the Family Account first.');
   currentStorePillCategories = normalizeStorePillCategories(categories);
   const { error } = await supabaseClient.from('families').update({ store_pill_categories: currentStorePillCategories }).eq('id', familyId);
+  if (error) throw error;
+}
+
+async function saveCategoryLimits(limits) {
+  const familyId = ParentAuth.getFamilyId();
+  if (!familyId) throw new Error('Sign in to the Family Account first.');
+  currentCategoryLimits = normalizeCategoryLimits(limits);
+  const { error } = await supabaseClient.from('families').update({ category_limits: currentCategoryLimits }).eq('id', familyId);
   if (error) throw error;
 }
 
@@ -163,7 +201,7 @@ async function saveHomePhotoUrl(url) {
 async function saveChoreItem(item, isNew) {
   const familyId = ParentAuth.getFamilyId();
   if (!familyId) throw new Error('Sign in to the Family Account first.');
-  const row = { family_id: familyId, name: item.name, picture: item.picture, coins: item.coins, kid_ids: item.kids || [], days: item.days || [] };
+  const row = { family_id: familyId, name: item.name, picture: item.picture, coins: item.coins, kid_ids: item.kids || [], days: item.days || [], kid_days: item.kidDays || {} };
   if (isNew) {
     const { data, error } = await supabaseClient.from('chores').insert(row).select('*').single();
     if (error) throw error;
@@ -208,6 +246,15 @@ async function deleteStoreItem(id) {
   const { error } = await supabaseClient.from('store_items').delete().eq('id', id);
   if (error) throw error;
   currentStore = currentStore.filter((i) => i.id !== id);
+}
+
+// Which weekdays a chore applies to for one specific kid -- his own override in kidDays if he has
+// one, else the chore's shared `days` (empty list either way means "every day"). Used by
+// todaysChoresFor() (js/rewards-data.js) and weeklyChoresCoins() (js/coins.js) so both stay in
+// sync with however Setup split the schedule up.
+function choreDaysForKid(chore, kidId) {
+  const perKid = chore.kidDays && chore.kidDays[kidId];
+  return (perKid && perKid.length) ? perKid : (chore.days || []);
 }
 
 // HTML for a chore or store picture. `cls` sizes it.

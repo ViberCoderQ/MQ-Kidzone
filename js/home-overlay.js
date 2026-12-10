@@ -31,8 +31,45 @@
     // Icon sprite sitting just left of the settings gear, same left-edge convention as every
     // other button here (no longer the old center-anchored text pill).
     { id: 'all-kids', label: 'All Kids Chores', computer: { x: 84, y: 2, w: 6.8 }, ipad: { x: 84, y: 2, w: 6.8 } },
+    // Profile banner V2 (see home-overlay.css): x/y/w here are screen-relative, same as every
+    // button above. Avatar/name are now independent buttons, both direct children of the
+    // banner, so THEIR x/y/w are plain banner-relative percentages too (profile-banner-
+    // regions.json's numbers, unscaled) -- unlike the V1 banner this replaces, where avatar/name
+    // lived inside one shared "profile" button and needed rescaling into that button's own box.
+    // Coins is the one exception: its x/y/w are still relative to its own enclosing hit-area
+    // button (.profile-banner-coin-btn, a fixed, non-tunable box) rather than the banner, same
+    // reasoning V1 already had for it -- the coin badge graphic needs its own bigger, fixed hit
+    // target (regions.json's coinHit) independent of wherever the number itself is nudged to.
+    { id: 'profile-banner', label: 'Profile Banner (whole)', computer: { x: 2, y: 2, w: 28 }, ipad: { x: 2, y: 2, w: 30 } },
+    { id: 'profile-banner-avatar', label: 'Banner: Profile Picture', computer: { x: 5.8471, y: 12.0166, w: 25.1842 }, ipad: { x: 5.8471, y: 12.0166, w: 25.1842 } },
+    // Name/coins also get a 4th field (size, font-size in cqw -- unlike x/y/w, this one DOES
+    // read against the whole banner's own width, since container-type:inline-size is declared
+    // on .profile-banner itself and cqw scoping follows the real DOM ancestor chain, not the
+    // positioning/containing-block chain x/y/w above are subject to) -- see FIELD_UNIT/
+    // SIZE_FIELD below.
+    { id: 'profile-banner-name', label: 'Banner: Name', computer: { x: 39.2726, y: 17.9558, w: 50.8, size: 10 }, ipad: { x: 39.2726, y: 17.9558, w: 51.2431, size: 9 }, fields: ['x', 'y', 'w', 'size'] },
+    { id: 'profile-banner-coins', label: 'Banner: Coin Count', computer: { x: 35.2989, y: 22.2, w: 51.9, size: 7 }, ipad: { x: 35.2989, y: 22.2222, w: 57.1082, size: 7 }, fields: ['x', 'y', 'w', 'size'] },
   ];
   const ICON_IDS = ['games', 'coloring', 'reading', 'math', 'puzzles', 'music'];
+
+  // Profile banner look & feel -- global (not per-device, unlike BUTTONS above: a grown-up
+  // choosing "how the banner looks" has no reason to want different colors/fonts on an iPad vs a
+  // computer, only different sizes/positions for the different background art). One shared text
+  // color/outline/shadow for both name and coin count (home-overlay.css's .profile-banner-name,
+  // .profile-banner-coins rule already treats them as one look), but separate font pickers since
+  // the handoff asked for "Username font" and "Coin balance font" as distinct settings.
+  const FONT_OPTIONS = [{ value: "'Lilita One'", label: 'Lilita One' }, { value: 'sans-serif', label: 'System default' }];
+  const STYLE_CONTROLS = [
+    { id: 'profile-text-color', label: 'Text color', cssVar: '--kzb-profile-text-color', type: 'color', default: '#ffffff' },
+    { id: 'profile-text-outline-color', label: 'Outline color', cssVar: '--kzb-profile-text-outline-color', type: 'color', default: '#020203' },
+    { id: 'profile-text-outline-w', label: 'Outline thickness', cssVar: '--kzb-profile-text-outline-w', type: 'range', min: 0, max: 4, step: 0.1, unit: 'px', default: 4 },
+    // onValue mirrors home-overlay.css's own fallback exactly -- the toggle just swaps the whole
+    // shadow declaration in or out, rather than tracking offset/blur/color as separate controls.
+    { id: 'profile-text-shadow', label: 'Text shadow', cssVar: '--kzb-profile-text-shadow', type: 'checkbox', default: false,
+      onValue: '0 2px 0 var(--kzb-profile-text-outline-color, #020203), 0 3px 3px rgba(0, 0, 0, 0.35)', offValue: 'none' },
+    { id: 'profile-name-font', label: 'Username font', cssVar: '--kzb-profile-name-font', type: 'select', options: FONT_OPTIONS, default: "'Lilita One'" },
+    { id: 'profile-coins-font', label: 'Coin balance font', cssVar: '--kzb-profile-coins-font', type: 'select', options: FONT_OPTIONS, default: "'Lilita One'" },
+  ];
 
   // Left/right had no bounds at all -- repeatedly tapping it could push a button to an extreme
   // value (e.g. -300%). On an iPad, that's triggered a real WebKit bug where aspect-ratio +
@@ -41,7 +78,19 @@
   // too) snaps toward the top-left. clampField keeps every value in a sane range so that can't
   // happen -- applied on every nudge AND when loading a saved draft, so a draft already pushed
   // out of range before this fix self-heals the next time the tool opens.
-  const BOUNDS = { x: [-15, 105], y: [0, 100], w: [3, 70] };
+  // size (the profile banner's name/coin font-size field) is a raw cqw number, not a %, but
+  // shares the same clamp-and-round treatment -- a generous 1-10 range (home-overlay.css reads
+  // it as `calc(var(...) * 1cqw)`).
+  const BOUNDS = { x: [-15, 105], y: [0, 100], w: [3, 70], size: [1, 10] };
+  // '%' for every field except size, which home-overlay.css consumes as a bare cqw multiplier --
+  // used both when writing CSS vars (applyLayout) and when generating the Copy CSS text.
+  const FIELD_UNIT = { x: '%', y: '%', w: '%', size: '' };
+  // Which raw state keys a given button has -- every button defaults to position/size (x/y/w);
+  // profile-banner-name/-coins additionally have their own font-size (see BUTTONS' `fields`).
+  function fieldKeysFor(id) {
+    const entry = BUTTONS.find((b) => b.id === id);
+    return (entry && entry.fields) || ['x', 'y', 'w'];
+  }
   function clampField(field, value) {
     const [min, max] = BOUNDS[field];
     const clamped = Math.min(max, Math.max(min, value));
@@ -49,8 +98,10 @@
     // junk like 72.79999999999997% (still fine visually, just ugly in a Copy CSS output).
     return Math.round(clamped * 10000) / 10000;
   }
-  function clampButtonState(s) {
-    return { x: clampField('x', s.x), y: clampField('y', s.y), w: clampField('w', s.w) };
+  function clampButtonState(s, id) {
+    const out = {};
+    fieldKeysFor(id).forEach((f) => { out[f] = clampField(f, s[f]); });
+    return out;
   }
 
   // The Home background is a completely different image on touch devices (icons/
@@ -134,17 +185,38 @@
     setData(DRAFT_KEY, all);
   }
   let state = { ...currentDefaults(), ...loadDraft() };
-  BUTTONS.forEach(({ id }) => { state[id] = clampButtonState(state[id]); });
+  BUTTONS.forEach(({ id }) => { state[id] = clampButtonState(state[id], id); });
+
+  // Style draft: deliberately a separate key/object from the per-device one above, not folded
+  // into `state` -- these aren't per-device, and every other piece of per-device machinery
+  // (currentDefaults, clampButtonState, applyLayout, syncControls) assumes a flat {x,y,w,...}
+  // shape keyed by BUTTONS id, which this isn't.
+  const STYLE_DRAFT_KEY = 'family-app.home-banner-style-DRAFT';
+  function loadStyleDefaults() {
+    const d = {};
+    STYLE_CONTROLS.forEach((c) => { d[c.id] = c.default; });
+    return d;
+  }
+  function loadStyleDraft() { return getData(STYLE_DRAFT_KEY, null) || {}; }
+  function saveStyleDraft(s) { setData(STYLE_DRAFT_KEY, s); }
+  let styleState = { ...loadStyleDefaults(), ...loadStyleDraft() };
+  function applyStyles() {
+    STYLE_CONTROLS.forEach((c) => {
+      const v = styleState[c.id];
+      root.setProperty(c.cssVar, c.type === 'checkbox' ? (v ? c.onValue : c.offValue) : c.type === 'range' ? v + (c.unit || '') : v);
+    });
+  }
 
   const root = document.documentElement.style;
   function applyLayout() {
     BUTTONS.forEach(({ id }) => {
-      root.setProperty(cssVarName(id, 'x'), state[id].x + '%');
-      root.setProperty(cssVarName(id, 'y'), state[id].y + '%');
-      root.setProperty(cssVarName(id, 'w'), state[id].w + '%');
+      fieldKeysFor(id).forEach((f) => {
+        root.setProperty(cssVarName(id, f), state[id][f] + FIELD_UNIT[f]);
+      });
     });
   }
   applyLayout();
+  applyStyles();
 
   // Shared "nudge amount" for every step button -- individual AND the icon-row group -- so
   // one tap always means the same thing everywhere. Up/down on My Chores/Rewards Store gets
@@ -178,10 +250,15 @@
   // with the wooden banner, and a slider makes that guesswork instead of a known-size tap.
   const FIELDS = [['x', 'Left / right', 'step'], ['y', 'Up / down', 'slider', 0, 100], ['w', 'Size', 'slider', 3, 70]];
   const Y_STEP_IDS = ['chores', 'store'];
+  // Appended for any button whose `fields` list includes 'size' (currently just the profile
+  // banner's name/coin rows) -- a 4th slider for their own independent font-size, on top of the
+  // x/y/w every button already gets.
+  const SIZE_FIELD = ['size', 'Font size', 'slider', 1, 10];
   function fieldsFor(id) {
-    return FIELDS.map(([field, fieldLabel, kind, min, max]) =>
+    const base = FIELDS.map(([field, fieldLabel, kind, min, max]) =>
       field === 'y' && Y_STEP_IDS.includes(id) ? [field, fieldLabel, 'step'] : [field, fieldLabel, kind, min, max]
     );
+    return fieldKeysFor(id).includes('size') ? [...base, SIZE_FIELD] : base;
   }
   const GROUP_FIELDS = [
     ['x', 'Left / right', '◀ Left', 'Right ▶'],
@@ -204,6 +281,24 @@
       `<input type="range" id="${idBase}" min="${min}" max="${max}" step="0.1" value="${value}">`;
   }
 
+  // Profile banner look & feel -- global controls (STYLE_CONTROLS above), same idBase (`hb-`
+  // prefix + id) convention as fieldHtml so wiring below can find them by a simple
+  // document.getElementById(ctrl.id), no scope/field split needed since these aren't per-device.
+  function styleControlHtml(ctrl, value) {
+    if (ctrl.type === 'color') {
+      return `<label for="${ctrl.id}">${ctrl.label}</label><input type="color" id="${ctrl.id}" value="${value}">`;
+    }
+    if (ctrl.type === 'range') {
+      return `<label for="${ctrl.id}">${ctrl.label} <output id="${ctrl.id}-val"></output></label>` +
+        `<input type="range" id="${ctrl.id}" min="${ctrl.min}" max="${ctrl.max}" step="${ctrl.step}" value="${value}">`;
+    }
+    if (ctrl.type === 'checkbox') {
+      return `<label class="switch-row"><span>${ctrl.label}</span><input type="checkbox" class="switch" id="${ctrl.id}" ${value ? 'checked' : ''}></label>`;
+    }
+    const options = ctrl.options.map((o) => `<option value="${o.value}"${o.value === value ? ' selected' : ''}>${o.label}</option>`).join('');
+    return `<label for="${ctrl.id}">${ctrl.label}</label><select id="${ctrl.id}" class="name-input small-input">${options}</select>`;
+  }
+
   const panel = document.createElement('aside');
   panel.id = 'home-layout-panel';
   panel.className = 'kz-layout-tool-panel hidden';
@@ -223,6 +318,18 @@
       `<button type="button" class="big-btn" id="hb-group-${field}-inc">${incLabel}</button>` +
       `</div>`
     ).join('') +
+    // Lets whoever's nudging the profile banner see real text in the name/coin pills while they
+    // work, even with no kid signed in (opening this tool straight from Setup lands on the
+    // sign-in screen, where the banner would otherwise just sit blank) -- purely a preview, same
+    // "adjust while looking at the real screen" spirit as every slider below; doesn't touch any
+    // kid's real data and gets overwritten the next time Home renders for real (sign-in, or any
+    // normal navigation back to it). One box each, not per-device -- the text itself doesn't
+    // change between computer/iPad, only where it sits.
+    `<div class="chores-layout-section">Profile Banner -- preview text (doesn't change any kid's real data)</div>` +
+    `<label for="hb-preview-name">Sample name</label>` +
+    `<input type="text" id="hb-preview-name" class="name-input" maxlength="40">` +
+    `<label for="hb-preview-coins">Sample coin count</label>` +
+    `<input type="number" id="hb-preview-coins" class="name-input" min="0" max="99999">` +
     BUTTONS.map(({ id, label }) => {
       const section = `<div class="chores-layout-section" data-device-label="${id}">${label} -- ${isTouch() ? 'iPad-only' : 'computer-only'} values</div>`;
       const rows = fieldsFor(id).map(([field, fieldLabel, kind, min, max]) =>
@@ -230,6 +337,9 @@
       ).join('');
       return section + rows;
     }).join('') +
+    // Shared for both computer and iPad -- see STYLE_CONTROLS above for why.
+    `<div class="chores-layout-section">Profile Banner -- look &amp; feel (same on computer and iPad)</div>` +
+    STYLE_CONTROLS.map((c) => styleControlHtml(c, styleState[c.id])).join('') +
     `<div class="chores-layout-actions">` +
     `<button type="button" id="home-layout-reset-btn" class="big-btn">Reset to Default</button>` +
     `<button type="button" id="home-layout-copy-btn" class="big-btn primary-btn">📋 Copy CSS</button>` +
@@ -253,7 +363,7 @@
   function setHomePreviewDevice(wantIpad) {
     document.documentElement.classList.toggle('is-ipad', wantIpad);
     state = { ...currentDefaults(), ...loadDraft() };
-    BUTTONS.forEach(({ id }) => { state[id] = clampButtonState(state[id]); });
+    BUTTONS.forEach(({ id }) => { state[id] = clampButtonState(state[id], id); });
     applyLayout();
     syncControls();
     refreshHomeDeviceLabels();
@@ -273,6 +383,30 @@
   });
   document.body.appendChild(previewBackBtn);
 
+  // Profile banner preview text: mirrors whatever's really showing into the two inputs (so
+  // opening the tool with a kid already signed in starts from his real name/coins, editable from
+  // there), and pushes any edit straight back onto the live banner -- same fitBannerText() call
+  // renderHomeProfileBanner() (js/app.js) itself uses, so long sample names shrink exactly the
+  // same way a real one would.
+  const previewNameInput = document.getElementById('hb-preview-name');
+  const previewCoinsInput = document.getElementById('hb-preview-coins');
+  function syncPreviewText() {
+    const nameEl = document.getElementById('home-profile-chip');
+    const coinsEl = document.getElementById('home-coin-count');
+    if (previewNameInput) previewNameInput.value = (nameEl && nameEl.textContent) || 'Sample Name';
+    if (previewCoinsInput) previewCoinsInput.value = (coinsEl && coinsEl.textContent) || '0';
+  }
+  previewNameInput.addEventListener('input', () => {
+    const nameEl = document.getElementById('home-profile-chip');
+    if (!nameEl) return;
+    nameEl.textContent = previewNameInput.value;
+    fitBannerText(nameEl, 0.5);
+  });
+  previewCoinsInput.addEventListener('input', () => {
+    const coinsEl = document.getElementById('home-coin-count');
+    if (coinsEl) coinsEl.textContent = previewCoinsInput.value;
+  });
+
   function syncControls() {
     BUTTONS.forEach(({ id }) => {
       fieldsFor(id).forEach(([field, , kind]) => {
@@ -283,7 +417,7 @@
           if (input) input.value = value;
         }
         const out = document.getElementById(`${idBase}-val`);
-        if (out) out.textContent = Math.round(value * 10) / 10 + '%';
+        if (out) out.textContent = Math.round(value * 10) / 10 + FIELD_UNIT[field];
       });
     });
   }
@@ -302,6 +436,14 @@
         applyLayout();
         syncControls();
         saveDraft(state); // draft only, so re-opening keeps your in-progress numbers
+        // fitBannerText() (js/profile-banner.js) left an inline font-size on the name text the
+        // last time it auto-shrank to fit -- that inline style wins over this field's new CSS
+        // var unconditionally, so without re-running it here, nudging this slider would silently
+        // do nothing to the live preview for any kid whose name already needed shrinking.
+        if (id === 'profile-banner-name' && field === 'size') {
+          const nameEl = document.getElementById('home-profile-chip');
+          if (nameEl) fitBannerText(nameEl, 0.5);
+        }
       };
       if (kind === 'step') {
         const step = field === 'y' ? Y_STEP : STEP;
@@ -322,8 +464,32 @@
     });
   });
 
+  function syncStyleControls() {
+    STYLE_CONTROLS.forEach((c) => {
+      const input = document.getElementById(c.id);
+      if (!input) return;
+      if (c.type === 'checkbox') input.checked = !!styleState[c.id];
+      else input.value = styleState[c.id];
+      if (c.type === 'range') {
+        const out = document.getElementById(`${c.id}-val`);
+        if (out) out.textContent = styleState[c.id] + (c.unit || '');
+      }
+    });
+  }
+  STYLE_CONTROLS.forEach((c) => {
+    const input = document.getElementById(c.id);
+    const eventName = c.type === 'select' || c.type === 'checkbox' ? 'change' : 'input';
+    input.addEventListener(eventName, () => {
+      styleState = { ...styleState, [c.id]: c.type === 'checkbox' ? input.checked : input.value };
+      applyStyles();
+      syncStyleControls();
+      saveStyleDraft(styleState);
+    });
+  });
+
   document.getElementById('home-layout-open-btn').addEventListener('click', () => {
     window.AppBridge.enterHome();
+    syncPreviewText();
     panel.classList.remove('hidden');
   });
   document.getElementById('home-layout-device-btn').addEventListener('click', () => setHomePreviewDevice(!isTouch()));
@@ -346,13 +512,23 @@
     applyLayout();
     syncControls();
     saveDraft(state);
+    styleState = loadStyleDefaults();
+    applyStyles();
+    syncStyleControls();
+    saveStyleDraft(styleState);
   });
   document.getElementById('home-layout-copy-btn').addEventListener('click', async () => {
     const text = `:root {\n` +
       `  /* ${isTouch() ? 'iPad' : 'Computer'} values */\n` +
       BUTTONS.map(({ id }) =>
-        `  ${cssVarName(id, 'x')}: ${state[id].x}%; ${cssVarName(id, 'y')}: ${state[id].y}%; ${cssVarName(id, 'w')}: ${state[id].w}%;`
+        '  ' + fieldKeysFor(id).map((f) => `${cssVarName(id, f)}: ${state[id][f]}${FIELD_UNIT[f]};`).join(' ')
       ).join('\n') +
+      `\n\n  /* Profile banner look & feel -- shared, not device-specific */\n` +
+      STYLE_CONTROLS.map((c) => {
+        const v = styleState[c.id];
+        const cssValue = c.type === 'checkbox' ? (v ? c.onValue : c.offValue) : c.type === 'range' ? v + (c.unit || '') : v;
+        return `  ${c.cssVar}: ${cssValue};`;
+      }).join('\n') +
       `\n}` +
       (isTouch() ? `\n/* paste the chores/store lines above as a plain :root { ... } block anywhere\n   in home-overlay.css -- no @media/class wrapper needed, these are just values; the\n   html.is-ipad-gated rules already in that file decide when each one actually gets used */` : '');
     const btn = document.getElementById('home-layout-copy-btn');

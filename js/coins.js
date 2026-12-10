@@ -112,11 +112,11 @@ function farmableCoinsEarnedToday(profileId) {
 // kid can't redo a chore for more coins the way he could spam Coloring/Math/Reading, so there's
 // nothing to cap on either side of this.
 function weeklyChoresCoins(profile) {
-  const chores = getSettings().chores;
+  const chores = getSettings().chores.filter((c) => !c.kids || !c.kids.length || c.kids.includes(profile.id));
   let total = 0;
   for (let day = 0; day < 7; day++) {
     total += chores
-      .filter((c) => (!c.kids || !c.kids.length || c.kids.includes(profile.id)) && (!c.days || !c.days.length || c.days.includes(day)))
+      .filter((c) => { const days = choreDaysForKid(c, profile.id); return !days.length || days.includes(day); })
       .reduce((sum, c) => sum + (c.coins || 0), 0);
   }
   return total;
