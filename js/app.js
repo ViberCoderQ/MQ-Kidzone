@@ -118,7 +118,13 @@
 
   function typeLetter(letter) {
     if (signingIn || typedName.length >= 14) return;
-    Voice.speak(letter.toLowerCase() === 'a' ? 'ay' : letter);
+    // Every other letter just speaks the bare character and the voice reads its name correctly
+    // (the standard way speech synths disambiguate a lone letter from a real word). "A" used to
+    // get special-cased to the word "ay" to dodge it being read as the indefinite article -- but
+    // "ay" on its own is itself ambiguous and the voice here reads it as the interjection "ay"
+    // (rhymes with eye), not the letter name. Letting it fall through like every other letter
+    // fixes that.
+    Voice.speak(letter);
     typedName += letter;
     renderSignin();
     tryGo(false);

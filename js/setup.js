@@ -13,6 +13,9 @@ const Setup = (() => {
     { n: 1, label: 'Mon' }, { n: 2, label: 'Tue' }, { n: 3, label: 'Wed' }, { n: 4, label: 'Thu' },
     { n: 5, label: 'Fri' }, { n: 6, label: 'Sat' }, { n: 0, label: 'Sun' },
   ];
+  // Sunday-first for the category limit's "resets on" picker -- a plain calendar-week listing,
+  // unlike DAYS above which is Monday-first to match the chores day-picker's own convention.
+  const WEEKDAY_LABELS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   // The 8 Reward Shop category pills (store-intro.css's .store-pill-<color>), in on-screen order
   // (left cabinet top-to-bottom, then right cabinet top-to-bottom) -- swatches match the pill art.
   const PILL_SLOTS = [
@@ -84,6 +87,7 @@ const Setup = (() => {
     renderChores();
     renderStore();
     renderCategories();
+    renderCategoryLimits();
     renderCoins();
     renderDashboardVisibility();
   }
@@ -129,21 +133,13 @@ const Setup = (() => {
   // Each category can only be assigned to one pill at a time -- picking it in one <select>
   // disables that <option> in the other 7 until it's freed up again (changed back to "Not set"
   // or reassigned). Saves immediately on change, no separate Done button (there's only one
-  // control per row, unlike the chore/store item editor).
-  // Options for the per-category purchase cooldown -- same vocabulary as a store item's own
-  // "once a day/week" limit (limitText(), below), since this is the same idea one level up: not
-  // "can't re-buy THIS item", but "can't buy ANYTHING else in this category either."
-  const CATEGORY_LIMIT_OPTIONS = [
-    { value: '', label: 'No cooldown -- buy anytime' },
-    { value: 'day', label: 'Once a day, max' },
-    { value: 'week', label: 'Once a week, max' },
-  ];
-
+  // control per row, unlike the chore/store item editor). The category's own purchase-cooldown
+  // setting (once a week, calendar vs. rolling) lives in its own section below
+  // (renderCategoryLimits()), not inline here -- it needs more controls than fit in one row.
   function renderCategories() {
     const box = $('setup-categories-list');
     box.innerHTML = '';
     const assigned = getSettings().storePillCategories || {};
-    const limits = getSettings().categoryLimits || {};
     PILL_SLOTS.forEach(({ color, label, swatch }) => {
       const row = document.createElement('div');
       row.className = 'setup-row';
@@ -157,15 +153,10 @@ const Setup = (() => {
           return `<option value="${esc(name)}"${name === current ? ' selected' : ''}${disabled ? ' disabled' : ''}>${esc(name)}</option>`;
         }));
       const iconUrl = CATEGORY_ICONS[current] || '';
-      const currentLimit = current ? (limits[current] || '') : '';
-      const limitOptions = CATEGORY_LIMIT_OPTIONS.map((o) =>
-        `<option value="${o.value}"${o.value === currentLimit ? ' selected' : ''}>${esc(o.label)}</option>`
-      );
       row.innerHTML = `<span class="setup-category-swatch" style="background:${swatch}"></span>
         <span class="setup-category-icon-preview" style="${iconUrl ? `background-image:url('${iconUrl}')` : ''}"></span>
         <span class="setup-row-text"><span class="setup-row-name">${esc(label)}</span></span>
-        <select class="name-input small-input setup-category-select">${options.join('')}</select>
-        <select class="name-input small-input setup-category-limit-select"${current ? '' : ' hidden'}>${limitOptions.join('')}</select>`;
+        <select class="name-input small-input setup-category-select">${options.join('')}</select>`;
       row.querySelector('.setup-category-select').addEventListener('change', async (e) => {
         const next = { ...getSettings().storePillCategories, [color]: e.target.value || undefined };
         if (!e.target.value) delete next[color];
@@ -180,21 +171,83 @@ const Setup = (() => {
           setStatus('Could not save -- check your connection', 'error');
         }
         renderCategories();
+        renderCategoryLimits(); // which categories are assignable just changed
       });
-      row.querySelector('.setup-category-limit-select').addEventListener('change', async (e) => {
-        if (!current) return; // hidden with no category assigned; defensive no-op
-        const next = { ...getSettings().categoryLimits, [current]: e.target.value || undefined };
-        if (!e.target.value) delete next[current];
+      box.appendChild(row);
+    });
+  }
+
+  // ---------- reward shop category purchase limits ----------
+  // Only categories currently on a pill are listed -- same reasoning as renderCategoryOptions()
+  // below's item-editor dropdown: a category with no pill isn't reachable by a kid at all, so a
+  // limit on it would do nothing. One control per row saves immediately, same pattern as
+  // renderCategories() above; the "once a week" sub-controls (window type, reset day) only show up
+  // once that row's own limit is turned on, and "Resets on..." only matters for calendar mode.
+  function renderCategoryLimits() {
+    const box = $('setup-category-limits-list');
+    box.innerHTML = '';
+    const assignedCategories = [...new Set(Object.values(getSettings().storePillCategories || {}))];
+    if (!assignedCategories.length) {
+      box.innerHTML = '<p class="parent-card-note">Assign a category to a pill above first.</p>';
+      return;
+    }
+    const limits = getSettings().categoryLimits || {};
+    assignedCategories.forEach((category) => {
+      const cfg = limits[category] || null;
+      const iconUrl = CATEGORY_ICONS[category] || '';
+      const row = document.createElement('div');
+      row.className = 'setup-row setup-row-wrap';
+      row.innerHTML = `<span class="setup-category-icon-preview" style="${iconUrl ? `background-image:url('${iconUrl}')` : ''}"></span>
+        <span class="setup-row-text"><span class="setup-row-name">${esc(category)}</span></span>
+        <select class="name-input small-input setup-category-limit-select">
+          <option value="">Any time</option>
+          <option value="week"${cfg ? ' selected' : ''}>Once a week</option>
+        </select>
+        <div class="setup-category-limit-extra${cfg ? '' : ' hidden'}">
+          <select class="name-input small-input setup-category-limit-type">
+            <option value="calendar"${!cfg || cfg.windowType !== 'rolling' ? ' selected' : ''}>Calendar week</option>
+            <option value="rolling"${cfg && cfg.windowType === 'rolling' ? ' selected' : ''}>Rolling 7 days from delivery</option>
+          </select>
+          <select class="name-input small-input setup-category-limit-start${cfg && cfg.windowType === 'rolling' ? ' hidden' : ''}">
+            ${WEEKDAY_LABELS.map((wlabel, n) => `<option value="${n}"${cfg && cfg.weekStartDay === n ? ' selected' : ''}>Resets ${wlabel}</option>`).join('')}
+          </select>
+        </div>`;
+      const limitSelect = row.querySelector('.setup-category-limit-select');
+      const extra = row.querySelector('.setup-category-limit-extra');
+      const typeSelect = row.querySelector('.setup-category-limit-type');
+      const startSelect = row.querySelector('.setup-category-limit-start');
+
+      async function save() {
+        const next = { ...getSettings().categoryLimits };
+        if (limitSelect.value === 'week') {
+          next[category] = {
+            limit: 'week',
+            windowType: typeSelect.value === 'rolling' ? 'rolling' : 'calendar',
+            weekStartDay: Number(startSelect.value) || 0,
+          };
+        } else {
+          delete next[category];
+        }
         setStatus('Saving...');
         try {
           await saveCategoryLimits(next);
           setStatus('✅ Saved', 'ok');
         } catch (err) {
-          console.error('[Setup] could not save category purchase cooldown:', err);
+          console.error('[Setup] could not save reward shop category limits:', err);
           setStatus('Could not save -- check your connection', 'error');
         }
-        renderCategories();
+      }
+
+      limitSelect.addEventListener('change', () => {
+        extra.classList.toggle('hidden', limitSelect.value !== 'week');
+        save();
       });
+      typeSelect.addEventListener('change', () => {
+        startSelect.classList.toggle('hidden', typeSelect.value === 'rolling');
+        save();
+      });
+      startSelect.addEventListener('change', save);
+
       box.appendChild(row);
     });
   }

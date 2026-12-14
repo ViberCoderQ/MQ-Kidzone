@@ -200,12 +200,12 @@
 }
 #all-kids-screen .chore > span:not(.coin):not(.status):not(.pic) { overflow-wrap: anywhere; }
 #all-kids-screen .home:focus-visible { outline: 3px solid white; }
-/* Entry button, a sibling of .home-header on the real Home screen (not part of the dashboard
+/* Entry button, a sibling of .profile-banner on the real Home screen (not part of the dashboard
    itself) -- glued to the true screen like every other Home element, same "glue" technique used
    everywhere else in this app. Position/size are nudge-tool-adjustable (Grown-ups > Home Layout),
    split per device like everything else there -- see home-overlay.css/js/home-overlay.js.
 
-   Was a text-label pill dead-center-top (overlapped the coin/profile chip header); replaced with
+   Was a text-label pill dead-center-top (overlapped the old coin/profile chip header); replaced with
    a standalone icon sprite (icons/home-buttons/dashboard.png, same 1402x1122 canvas as the
    settings gear) sitting just to the left of it in the top-right corner instead -- same
    background-image/aspect-ratio pattern as #home-parent-settings in home-overlay.css, x is this

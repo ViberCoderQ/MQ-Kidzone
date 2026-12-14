@@ -29,11 +29,10 @@ html.is-ipad #store-intro-screen .store-intro-inner {
    as the Chores screen's Home pill (chores-redesign.css's kz-chores-home), copied rather than
    shared since that one is scoped under #chores-screen only. */
 #store-intro-screen .kz-store-intro-home {
-  position: absolute; top: 1.5%; left: 1.5%; z-index: 10; font-weight: 900;
-  width: clamp(90px, 13%, 180px); height: clamp(40px, 7vh, 64px);
-  border: 4px solid #fff; outline: 2px solid #46bbff; border-radius: 44px; cursor: pointer;
-  background: linear-gradient(#168afc 0%, #06369d 48%, #06156b); color: #fff;
-  font-size: clamp(13px, 1.7vw, 24px); box-shadow: 0 6px 0 #043884, 0 8px 14px #1238;
+  position: absolute; top: 1.5%; left: 1.5%; z-index: 10;
+  width: 6.8%; aspect-ratio: 1402 / 1122; height: auto;
+  border: 0; border-radius: 0; cursor: pointer;
+  background: url('assets/store-intro/home-btn.png') center / 100% 100% no-repeat;
 }
 
 /* Animated "Reward Shop" marquee sign (js/reward-shop.js, a <reward-shop-sign> custom

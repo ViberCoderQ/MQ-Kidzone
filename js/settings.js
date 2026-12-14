@@ -53,13 +53,24 @@ function normalizeStorePillCategories(raw) {
   return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? { ...raw } : {};
 }
 
-// Keyed by category name -> 'day' | 'week' (same vocabulary as a store item's own `limit`).
-// A category with no key, or any other value, means no cross-item cooldown for it.
+// Keyed by category name (js/setup.js's CATEGORY_OPTIONS) -> { limit: 'week', windowType:
+// 'calendar' | 'rolling', weekStartDay: 0-6 }. windowType/weekStartDay only matter once limit is
+// set: 'calendar' resets on weekStartDay (a JS day number, Sunday = 0, same convention as the
+// chores day-picker); 'rolling' instead means "7 days since a parent marked the last one from this
+// category delivered" (see categoryWithinLimit() in js/rewards-data.js). Unknown shape, or an
+// entry missing limit: 'week', just drops that category -- same "nothing set yet" fallback as
+// normalizeStorePillCategories above.
 function normalizeCategoryLimits(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  Object.entries(raw).forEach(([category, limit]) => {
-    if (limit === 'day' || limit === 'week') out[category] = limit;
+  Object.entries(raw).forEach(([name, cfg]) => {
+    if (!cfg || cfg.limit !== 'week') return;
+    const weekStartDay = Number(cfg.weekStartDay);
+    out[name] = {
+      limit: 'week',
+      windowType: cfg.windowType === 'rolling' ? 'rolling' : 'calendar',
+      weekStartDay: Number.isInteger(weekStartDay) && weekStartDay >= 0 && weekStartDay <= 6 ? weekStartDay : 0,
+    };
   });
   return out;
 }
@@ -86,12 +97,12 @@ async function refreshSharedData() {
     currentCategoryLimits = {};
     return;
   }
-  // store_pill_categories and category_limits are each queried separately from the rest of the
-  // family row on purpose -- they're newer columns that need their own supabase-*.sql migration
-  // run before they exist there. Selecting an unknown column fails the WHOLE query in Postgrest,
-  // so bundling either with coin_rules/home_photo_* would take those down too on any family that
-  // hasn't been migrated yet. Keeping each a separate request means a missing column only ever
-  // costs that one feature, never the established ones.
+  // store_pill_categories/category_limits are queried separately from the rest of the family row
+  // on purpose -- they're newer columns that need their own migration run against Supabase before
+  // they exist there. Selecting an unknown column fails the WHOLE query in Postgrest, so bundling
+  // them with coin_rules/home_photo_* would take those down too on any family that hasn't been
+  // migrated yet. Keeping each a separate request means a missing column only ever costs that one
+  // feature, never the established ones.
   const [choresRes, storeRes, familyRes, pillCategoriesRes, categoryLimitsRes] = await Promise.all([
     supabaseClient.from('chores').select('*').eq('family_id', familyId).order('created_at'),
     supabaseClient.from('store_items').select('*').eq('family_id', familyId).order('created_at'),
@@ -103,7 +114,7 @@ async function refreshSharedData() {
   if (storeRes.error) console.error('[Settings] could not load store items:', storeRes.error);
   if (familyRes.error) console.error('[Settings] could not load coin rules:', familyRes.error);
   if (pillCategoriesRes.error) console.error('[Settings] could not load reward shop categories -- has supabase-store-pill-categories.sql been run yet?', pillCategoriesRes.error);
-  if (categoryLimitsRes.error) console.error('[Settings] could not load category purchase limits -- has supabase-category-limits.sql been run yet?', categoryLimitsRes.error);
+  if (categoryLimitsRes.error) console.error('[Settings] could not load reward shop category limits -- has supabase-category-limits.sql been run yet?', categoryLimitsRes.error);
   currentChores = (choresRes.data || []).map(rowToChore);
   currentStore = (storeRes.data || []).map(rowToStoreItem);
   currentCoinRules = normalizeCoinRules(familyRes.data ? familyRes.data.coin_rules : null);
@@ -154,9 +165,6 @@ async function saveStorePillCategories(categories) {
   if (error) throw error;
 }
 
-// How often a kid can buy ANYTHING from a given category, not just re-buy the same item --
-// see boughtCategoryWithinLimit() in js/rewards-data.js. Admin-curated like the pill categories
-// themselves, so this throws without a Family Account rather than silently no-op'ing.
 async function saveCategoryLimits(limits) {
   const familyId = ParentAuth.getFamilyId();
   if (!familyId) throw new Error('Sign in to the Family Account first.');
