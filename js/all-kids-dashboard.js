@@ -205,8 +205,12 @@
     render();
     refresh();
   }
-  document.getElementById('all-kids-open').onclick = () => {
+  document.getElementById('all-kids-open').onclick = async () => {
     if (!ParentAuth.getFamilyId()) return;
+    // Same brief wait for the synced PIN as js/app.js's openParentEntry() -- avoids offering to
+    // create a PIN (and overwriting the family's real one) on a device whose local cache hasn't
+    // caught up yet.
+    await Promise.race([parentPinReady, new Promise((r) => setTimeout(r, 2500))]);
     if (hasParentPin()) AppBridge.openPinPad('unlock', openDashboard);
     else AppBridge.openPinPad('create', openDashboard);
   };

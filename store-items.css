@@ -15,11 +15,14 @@
 :root {
   --si-back-x: 2.8%; --si-back-y: 5%; --si-back-w: 5.4%;
   --si-coin-x: 4.2%; --si-coin-y: 20.7%; --si-coin-w: 16.7%; --si-coin-h: 8%;
-  --si-x: 22%; --si-y: 14.7%; --si-w: 78%; --si-max-h: 82%; /* --si-y + --si-max-h must stay
+  --si-x: var(--kzs-store-items-x, 22%); --si-y: var(--kzs-store-items-y, 27.3%);
+  --si-w: var(--kzs-store-items-w, 78%); --si-max-h: 69.4%; /* --si-y + --si-max-h must stay
     under 100% -- this box is positioned inside .store-items-inner (the cover-cropped art, which
     #store-screen clips with overflow:hidden), so any overshoot past 100% is cropped off below the
     art's own bottom edge and permanently unreachable, no matter how far the list scrolls inside
-    it. 82% leaves a ~3% bottom margin under 14.7%. */
+    it. 69.4% leaves the same ~3.3% bottom margin under 27.3% that 82% left under the old 14.7%
+    (the Reward Shop Items Layout Tool doesn't expose max-h, so this was hand-adjusted to match
+    the Computer values baked in from its Copy CSS output, not re-tuned independently). */
   --si-gap: 0.15cqh; /* .store-pill-list's own height is intrinsic (grows to fit its pills), and a
     plain % gap can't resolve against an indefinite size -- it silently computes to 0 regardless
     of the value. cqh (relative to .store-items-inner, same stable box --si-pill-h uses) fixes
@@ -36,8 +39,12 @@
   /* Whole-pill size/position, tuned separately from computer (same starting point as computer
      until adjusted in the align tool -- iPad's different background aspect ratio means a size
      that looks right on one can look off on the other). */
-  --si-x: 27.8%; --si-y: 13.7%; --si-w: 71.9%; --si-gap: 0.15cqh; --si-pill-h: 17.1cqh;
-  --si-max-h: 83%; /* same under-100% fix as desktop, kept to this breakpoint's own --si-y */
+  --si-x: var(--kzs-store-items-x-ipad, 27.8%); --si-y: var(--kzs-store-items-y-ipad, 26.1%);
+  --si-w: var(--kzs-store-items-w-ipad, 71.9%); --si-gap: 0.15cqh; --si-pill-h: 17.1cqh;
+  --si-max-h: 70.6%; /* same under-100% fix as desktop, kept to this breakpoint's own --si-y --
+    70.6% leaves the same ~3.3% bottom margin under 26.1% that 83% left under the old 13.7%
+    (the Reward Shop Items Layout Tool doesn't expose max-h, so this was hand-adjusted to match
+    the iPad values baked in from its Copy CSS output, not re-tuned independently). */
 }
 #store-screen {
   overflow: hidden;

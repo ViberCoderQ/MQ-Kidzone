@@ -1,0 +1,28 @@
+﻿/* Load after store-items.css. No item layout change in compact mode. */
+#store-screen .store-items-inner > kz-category-banner {
+  position: absolute;
+  top: var(--kzs-category-banner-y, 0%);
+  left: var(--kzs-category-banner-x, 55.5%);
+  transform: translateX(-50%);
+  z-index: 2;
+  width: var(--kzs-category-banner-w, 35.7%);
+  pointer-events: none;
+}
+html.is-ipad #store-screen .store-items-inner > kz-category-banner {
+  top: var(--kzs-category-banner-y-ipad, 0.2%);
+  left: var(--kzs-category-banner-x-ipad, 62.25%);
+  width: var(--kzs-category-banner-w-ipad, 46.1%);
+}
+
+/* Opt in with data-banner-size="large" on .store-items-inner.
+   Reserve room only for this screen. Keep bottom edge within the scroll area. */
+#store-screen .store-items-inner[data-banner-size="large"] > kz-category-banner {
+  width: 50%;
+}
+html.is-ipad #store-screen .store-items-inner[data-banner-size="large"] > kz-category-banner {
+  width: 68%;
+}
+#store-screen .store-items-inner[data-banner-size="large"] {
+  --si-y: 38.5%;
+  --si-max-h: 58%;
+}

@@ -326,13 +326,28 @@
     showToast(`${sec.emoji} Coming soon!`, 1800);
   }
 
+  // Avatar/name/coins only -- renderHomeProfileBanner() below is the only thing that touches
+  // #home-banner-avatar/#home-profile-chip/#home-coin-count's content, so it (not innerHTML on
+  // the buttons themselves) is what both enterHome() and the data-refresh hook below call.
+  // homeProfileChip IS the name button now (V2 banner), not a wrapper around a separate name
+  // span -- fitBannerText() shrinks its own text directly.
+  function renderHomeProfileBanner(profile) {
+    renderBannerAvatar(document.getElementById('home-banner-avatar'), profile);
+    homeProfileChip.textContent = profile.name;
+    fitBannerText(homeProfileChip, 0.5);
+    homeCoinCount.textContent = spendableCoins(profile.id); // coins set aside for purchases aren't counted
+  }
+
   function enterHome() {
     const profile = getActiveProfile();
     if (!profile) { showProfileScreen(); return; }
-    homeProfileChip.innerHTML = `<span class="profile-avatar small" style="--avatar-color:${profile.avatarColor}">${escapeHtml(profile.name.charAt(0).toUpperCase())}</span>${escapeHtml(profile.name)}<span class="chip-bye" aria-hidden="true">👋</span>`;
-    homeCoinCount.textContent = spendableCoins(profile.id); // coins set aside for purchases aren't counted
     renderSectionGrid();
+    // Screen made active BEFORE rendering the banner, not after -- fitBannerText() measures real
+    // layout (scrollWidth/clientWidth), which is unreliable while #home-screen is still
+    // display:none from whatever screen was showing a moment ago. Both happen in the same
+    // synchronous tick either way, so there's no visible flash of stale content.
     showScreen('home-screen');
+    renderHomeProfileBanner(profile);
   }
 
   // Tapping his name chip signs him out, back to the keyboard.
@@ -340,6 +355,10 @@
     setActiveProfileId(null);
     showProfileScreen();
   });
+  // The avatar is its own button now (V2 banner, sits beside the name pill rather than wrapping
+  // it), but taps it to the same sign-out -- delegates to the listener above instead of
+  // duplicating it, so there's only ever one place that actually signs a kid out.
+  document.getElementById('home-banner-avatar').addEventListener('click', () => homeProfileChip.click());
 
   // ---- My coins ----
   const coinBalanceEl = document.getElementById('coin-balance');
@@ -4188,8 +4207,12 @@
   });
   document.getElementById('open-setup-btn').addEventListener('click', () => Setup.open());
   // First time (no PIN yet): create one, then land in the grown-ups area with a nudge to add
-  // the boy. After that: the PIN unlocks the grown-ups area.
-  function openParentEntry() {
+  // the boy. After that: the PIN unlocks the grown-ups area. Waits (briefly) for the synced PIN
+  // to arrive from Supabase first -- without this, a freshly-added iPad could read its still-empty
+  // local cache before js/parent-pin.js's refreshParentPin() lands, see "no PIN", and offer to
+  // create one, overwriting the family's already-set PIN instead of asking to unlock with it.
+  async function openParentEntry() {
+    await Promise.race([parentPinReady, new Promise((r) => setTimeout(r, 2500))]);
     if (hasParentPin()) openPinPad('unlock', enterParentArea);
     else openPinPad('create', () => { welcomePending = true; enterParentArea(); });
   }
@@ -4371,10 +4394,17 @@
 
   renderPalette();
   // Re-render anything that lists kids whenever the Supabase-backed kids cache changes (first
-  // load, a kid added/removed on another iPad and picked back up, or a sign-in/out).
+  // load, a kid added/removed on another iPad and picked back up, or a sign-in/out). Also keeps
+  // the Home profile banner current if Home happens to already be showing when that lands (e.g.
+  // the slow-connection case in the comment below, where enterHome() ran before this data was
+  // ready) -- not a new poll/listener, just reusing this same existing signal.
   function renderKidLists() {
     renderSignin();
     renderParentKidList();
+    if (document.querySelector('.screen.active')?.id === 'home-screen') {
+      const profile = getActiveProfile();
+      if (profile) renderHomeProfileBanner(profile);
+    }
   }
   onKidsChanged(renderKidLists);
   // Belt-and-suspenders for the very first load: js/profiles.js calls onKidsChanged's callback

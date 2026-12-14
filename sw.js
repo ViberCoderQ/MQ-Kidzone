@@ -1,11 +1,17 @@
 ﻿// Offline support. "Network first": when the iPad is online it always gets the newest files
 // from Netlify (so a new deploy shows up right away), and a copy of each file is kept. When it's
 // offline, the kept copy is used instead, so the app still opens and works.
-const CACHE = 'family-app-v158-remove-broken-jingle-bells';
+const CACHE = 'family-app-v168-ipad-reward-shop-baked';
 const CORE = [
   './',
   'index.html',
   'style.css',
+  'assets/reward-dialog/reward-dialog.js',
+  'assets/reward-dialog/reward-dialog.css',
+  'assets/reward-dialog/gift.svg',
+  'reward-banner/category-banner.js',
+  'reward-banner/placement.css',
+  'reward-banner/wood.png',
   'store-items.css',
   'memory-match.css',
   'spot-the-difference.css',
@@ -55,6 +61,7 @@ const CORE = [
   'js/memory-match-game.js',
   'js/spot-the-difference-levels.js',
   'js/spot-the-difference.js',
+  'js/layout-tool-panel.js',
 ];
 
 self.addEventListener('install', (event) => {

@@ -94,5 +94,5 @@ const RewardPill = (() => {
     }
   }
 
-  return { render, fitDescription };
+  return { render, fitDescription, progress, labels: LABELS };
 })();

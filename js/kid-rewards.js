@@ -19,11 +19,15 @@ const KidRewards = (() => {
   // show whatever was cached at sign-in, so the only way to see another device's change was a
   // full app reload. Re-renders again once the refetch lands, but only if he hasn't already
   // navigated off this screen by then.
+  // Also refreshes the coin ledger (js/coins.js) alongside the chore log -- refreshRewardsData()
+  // alone catches the chore showing as approved, but the coin count in the banner reads
+  // getCoinBalance(), which is a separate cache only refreshCoinLedger() updates. Without it, the
+  // chore flips to "approved" here while the coin total stays stuck at whatever it was at sign-in.
   function choresScreenActive() { return $('chores-screen').classList.contains('active'); }
   function openChores() {
     renderChores();
     AppBridge.showScreen('chores-screen');
-    refreshRewardsData()
+    Promise.all([refreshRewardsData(), refreshCoinLedger()])
       .then(() => { if (choresScreenActive()) renderChores(); })
       .catch((err) => console.error('[Rewards] could not refresh chores:', err));
   }
@@ -31,7 +35,7 @@ const KidRewards = (() => {
   // hidden-tab guard as the All Kids dashboard's own poll (js/all-kids-dashboard.js).
   setInterval(() => {
     if (!choresScreenActive() || document.hidden) return;
-    refreshRewardsData()
+    Promise.all([refreshRewardsData(), refreshCoinLedger()])
       .then(() => { if (choresScreenActive()) renderChores(); })
       .catch((err) => console.error('[Rewards] could not refresh chores:', err));
   }, 10000);
@@ -360,14 +364,17 @@ const KidRewards = (() => {
   });
 
   // ================= Store =================
-  let buying = null;
-  let buyingCoinCost = null; // this kid's coin price for `buying`, locked in when the buy overlay opened
   // Which category pill was tapped to get here -- renderStore() filters by this. Set once per
   // openStoreItems() call and left alone across the re-renders triggered by a purchase confirm/
   // cancel below, so the list doesn't silently jump back to "every item" mid-flow.
   let currentStoreCategory = null;
 
   // The item grid itself -- not called directly from Home anymore (see openStore below).
+  // Same background-refetch + poll pattern as openChores/the chores screen above: renders
+  // instantly from cache, then refetches the coin ledger and reward data in the background so a
+  // purchase paid out or a coin adjustment made on another iPad shows up here without having to
+  // exit the app, re-rendering only if he hasn't already navigated off this screen by then.
+  function storeScreenActive() { return $('store-screen').classList.contains('active'); }
   function openStoreItems(category) {
     currentStoreCategory = category || null;
     // Shown BEFORE rendering -- renderStore()'s RewardPill.fitDescription() needs real layout to
@@ -376,7 +383,18 @@ const KidRewards = (() => {
     AppBridge.showScreen('store-screen');
     renderStore();
     if (window.PigClerk) window.PigClerk.enter();
+    Promise.all([refreshRewardsData(), refreshCoinLedger()])
+      .then(() => { if (storeScreenActive()) renderStore(); })
+      .catch((err) => console.error('[Rewards] could not refresh store:', err));
   }
+  // Keeps catching up while he's just sitting on the screen too, same 10s cadence and
+  // hidden-tab guard as the chores poll above.
+  setInterval(() => {
+    if (!storeScreenActive() || document.hidden) return;
+    Promise.all([refreshRewardsData(), refreshCoinLedger()])
+      .then(() => { if (storeScreenActive()) renderStore(); })
+      .catch((err) => console.error('[Rewards] could not refresh store:', err));
+  }, 10000);
 
   const PILL_COLORS = ['blue', 'cyan', 'gold', 'green', 'pink', 'orange', 'purple', 'red'];
 
@@ -492,6 +510,14 @@ const KidRewards = (() => {
   function renderStore() {
     const profile = me();
     if (!profile) return;
+    const category = currentStoreCategory;
+    $('store-category-banner').update({
+      category,
+      iconUrl: CATEGORY_ICONS[category] || '',
+      lines: CATEGORY_LABEL_STYLE[category]?.lines,
+      profile,
+      renderAvatar: renderBannerAvatar,
+    });
     const spendable = spendableCoins(profile.id);
     const reserved = reservedCoins(profile.id);
     const chip = $('store-coins');
@@ -536,45 +562,282 @@ const KidRewards = (() => {
     });
   }
 
-  function openBuy(item, coinCost) {
-    buying = item;
-    buyingCoinCost = coinCost;
-    $('buy-pic').innerHTML = pictureHtml(item.picture, 'pic-xxl');
-    $('buy-name').textContent = item.name;
-    $('buy-price').textContent = `🪙 ${coinCost}`;
-    $('buy-overlay').classList.remove('hidden');
-    Voice.speak(`Do you want to buy ${item.name} for ${coins(coinCost)}?`);
+  // pictureHtml() returns a one-element HTML string (img or emoji span) -- reused here instead of
+  // duplicated so the confirm dialog's picture always matches the pill's exactly, just parsed
+  // into a real node since <kz-reward-dialog>.show() clones a DOM element, not a string.
+  function pictureNode(picture) {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = pictureHtml(picture);
+    return wrap.firstElementChild;
   }
 
-  $('buy-no-btn').addEventListener('click', () => {
-    buying = null;
-    buyingCoinCost = null;
-    $('buy-overlay').classList.add('hidden');
+  const rewardConfirm = $('reward-confirm');
+
+  function openBuy(item, coinCost) {
+    const balance = spendableCoins(me().id);
+    const { status } = RewardPill.progress(coinCost, balance);
+    rewardConfirm.show({
+      name: item.name,
+      picture: pictureNode(item.picture),
+      cost: coinCost,
+      balance,
+      status,
+      speak: Voice.speak,
+      autoSpeak: true,
+      onBack: () => {},
+      onBuy: () => {
+        const profile = me();
+        if (!profile) return;
+        const req = requestPurchase(profile.id, item, coinCost);
+        if (!req) {
+          Voice.speak("Hmm, you can't buy that right now.");
+          renderStore();
+          return;
+        }
+        // The home-screen "Saving for..." pill that showed/cleared this was removed (no in-game
+        // way to set a goal exists since the Reward Shop redesign dropped the wishlist button it
+        // needed -- a future wishlist feature will replace both), but profile.savingsGoal itself
+        // is kept and still cleared here so stale data doesn't linger for whatever reuses that
+        // field later.
+        const goal = getSavingsGoal(profile);
+        if (goal && goal.itemId === item.id) setSavingsGoal(profile.id, null);
+        Voice.speak(`Yay! Mom or Dad will bring you ${item.name} soon.`);
+        renderStore();
+      },
+    });
+  }
+
+  // ---- Reward Shop Items Layout Tool: a throwaway tuning aid, not a shipped feature (same
+  // "adjust while looking at the real screen, then Copy CSS" pattern as the Chores Layout Tool
+  // above and js/home-overlay.js's Button Layout Tool). Three groups -- the whole item list
+  // (moves/resizes every pill at once, since they all read the same --si-x/-y/-w), the category
+  // banner sign above it, and the title/wordmark drawn INSIDE the banner -- each just x/y/w
+  // (Size), same meaning as every other layout tool here except where `bounds` overrides it.
+  const STORE_LAYOUT_BUTTONS = [
+    // Computer/iPad values baked in from the tool's own Copy CSS output (bigger banner pushed the
+    // list down to make room, on both devices) -- see store-items.css's --si-max-h comment for
+    // the matching max-height adjustment this required, outside what this tool itself exposes.
+    { id: 'store-items', label: 'Item List (all pills)', computer: { x: 22, y: 27.3, w: 78 }, ipad: { x: 27.8, y: 26.1, w: 71.9 } },
+    { id: 'category-banner', label: 'Category Banner (sign)', computer: { x: 55.5, y: 0, w: 35.7 }, ipad: { x: 62.25, y: 0.2, w: 46.1 } },
+    // Nudges the title layer -- both the hand-drawn "Toys" wordmark and the generated SVG text
+    // for every other category are one and the same SVG element (category-banner.js's .title),
+    // so one transform moves/scales whichever one is currently showing. x/y here are a CSS
+    // translate()'s own %, relative to the TITLE's own box (the whole banner), not store-items-
+    // inner like the rows above -- so the sane range is a small nudge, not a screen position
+    // (see `bounds`). w is a scale() percentage (100 = natural size), not a width fraction of a
+    // container, which is also why it needs its own bounds instead of the shared default.
+    {
+      id: 'banner-text', label: 'Banner Text ("Toys" / category name)',
+      // Computer/iPad values baked in from the tool's own Copy CSS output.
+      computer: { x: 2, y: -2.5, w: 95.3 }, ipad: { x: 1, y: -2.7, w: 100 },
+      bounds: { x: [-30, 30], y: [-30, 30], w: [50, 150] },
+    },
+  ];
+  // Banner Text shares ONE CSS var regardless of device, instead of the usual plain/-ipad pair --
+  // unlike every entry above, it's consumed inside reward-banner/category-banner.js's Shadow DOM
+  // (the .title rule), which can't safely select on html.is-ipad from its own <style> (no
+  // cross-engine-safe :host-context() equivalent on Safari/iPad, this app's actual target).
+  // Which device's numbers land in that one var is decided here in JS instead, by always writing
+  // whichever device is currently active -- the computer/ipad split above still exists purely so
+  // the tool's OWN UI/drafts behave like every other row (switch device, see that device's own
+  // saved numbers), not because the two ever apply simultaneously.
+  const STORE_LAYOUT_SHARED_VAR_IDS = new Set(['banner-text']);
+  // w's upper bound is 100 (not home-overlay.js's 70) -- unlike a single home-screen button, the
+  // item list's own default width is already 78%/71.9% (it's most of the screen, not an icon), so
+  // a 70 cap silently clamped it down to 70 on every load.
+  const STORE_LAYOUT_BOUNDS = { x: [-15, 105], y: [0, 100], w: [3, 100] };
+  function storeLayoutBoundsFor(id) {
+    const button = STORE_LAYOUT_BUTTONS.find((b) => b.id === id);
+    return (button && button.bounds) || STORE_LAYOUT_BOUNDS;
+  }
+  function clampStoreField(id, field, value) {
+    const [min, max] = storeLayoutBoundsFor(id)[field];
+    const clamped = Math.min(max, Math.max(min, value));
+    return Math.round(clamped * 10000) / 10000;
+  }
+  function clampStoreButtonState(id, s) {
+    return { x: clampStoreField(id, 'x', s.x), y: clampStoreField(id, 'y', s.y), w: clampStoreField(id, 'w', s.w) };
+  }
+  // -ipad-suffixed on a real iPad, read only inside store-items.css/reward-banner/placement.css's
+  // html.is-ipad-gated rules -- plain name otherwise (except STORE_LAYOUT_SHARED_VAR_IDS, see
+  // above). Same reasoning as home-overlay.js.
+  function storeLayoutVarName(id, field) {
+    const suffix = STORE_LAYOUT_SHARED_VAR_IDS.has(id) ? '' : (isTouch() ? '-ipad' : '');
+    return `--kzs-${id}-${field}${suffix}`;
+  }
+  function currentStoreLayoutDefaults() {
+    const d = {};
+    STORE_LAYOUT_BUTTONS.forEach((b) => { d[b.id] = { ...(isTouch() ? b.ipad : b.computer) }; });
+    return d;
+  }
+  const STORE_LAYOUT_DRAFT_KEY = 'family-app.store-layout-DRAFT';
+  function loadStoreLayoutDraft() {
+    const all = getData(STORE_LAYOUT_DRAFT_KEY, null) || {};
+    return all[isTouch() ? 'ipad' : 'computer'] || {};
+  }
+  function saveStoreLayoutDraft(s) {
+    const all = getData(STORE_LAYOUT_DRAFT_KEY, null) || {};
+    all[isTouch() ? 'ipad' : 'computer'] = s;
+    setData(STORE_LAYOUT_DRAFT_KEY, all);
+  }
+  let storeLayoutState = { ...currentStoreLayoutDefaults(), ...loadStoreLayoutDraft() };
+  STORE_LAYOUT_BUTTONS.forEach(({ id }) => { storeLayoutState[id] = clampStoreButtonState(id, storeLayoutState[id]); });
+
+  function applyStoreLayout() {
+    const root = document.documentElement.style;
+    STORE_LAYOUT_BUTTONS.forEach(({ id }) => {
+      root.setProperty(storeLayoutVarName(id, 'x'), storeLayoutState[id].x + '%');
+      root.setProperty(storeLayoutVarName(id, 'y'), storeLayoutState[id].y + '%');
+      root.setProperty(storeLayoutVarName(id, 'w'), storeLayoutState[id].w + '%');
+    });
+  }
+  applyStoreLayout();
+
+  const STORE_LAYOUT_STEP = 0.5;
+  // y/w's slider min/max come from each button's own bounds (STORE_LAYOUT_BOUNDS, or its
+  // override) -- Banner Text's much narrower range wouldn't make sense as a slider spanning the
+  // other rows' full screen-position range.
+  function storeLayoutFieldsFor(id) {
+    const b = storeLayoutBoundsFor(id);
+    return [['x', 'Left / right', 'step'], ['y', 'Up / down', 'slider', b.y[0], b.y[1]], ['w', 'Size', 'slider', b.w[0], b.w[1]]];
+  }
+  const STORE_LAYOUT_STEP_LABELS = { x: ['◀ Left', 'Right ▶'], y: ['▲ Up', '▼ Down'], w: ['− Smaller', '+ Bigger'] };
+  function storeLayoutFieldHtml(scope, field, fieldLabel, kind, min, max, value) {
+    const idBase = `sl-${scope}-${field}`;
+    if (kind === 'step') {
+      const [decLabel, incLabel] = STORE_LAYOUT_STEP_LABELS[field];
+      return `<label>${fieldLabel} <output id="${idBase}-val"></output></label>` +
+        `<div class="chores-layout-actions">` +
+        `<button type="button" class="big-btn" id="${idBase}-dec">${decLabel}</button>` +
+        `<button type="button" class="big-btn" id="${idBase}-inc">${incLabel}</button>` +
+        `</div>`;
+    }
+    return `<label for="${idBase}">${fieldLabel} <output id="${idBase}-val"></output></label>` +
+      `<input type="range" id="${idBase}" min="${min}" max="${max}" step="0.1" value="${value}">`;
+  }
+
+  const storeLayoutPanel = document.createElement('aside');
+  storeLayoutPanel.id = 'store-layout-panel';
+  storeLayoutPanel.className = 'kz-layout-tool-panel hidden';
+  storeLayoutPanel.setAttribute('aria-label', 'Reward Shop items layout tool');
+  storeLayoutPanel.innerHTML =
+    `<div class="chores-layout-head"><strong id="store-layout-title">Reward Shop Items Layout Tool (${isTouch() ? 'iPad' : 'Computer'})</strong>` +
+    `<button type="button" id="store-layout-device-btn" class="big-btn"></button>` +
+    `<button type="button" id="store-layout-done-btn" class="big-btn primary-btn">✅ Done</button></div>` +
+    STORE_LAYOUT_BUTTONS.map(({ id, label }) => {
+      const section = `<div class="chores-layout-section" data-device-label="${id}">${label} -- ${isTouch() ? 'iPad-only' : 'computer-only'} values</div>`;
+      const rows = storeLayoutFieldsFor(id).map(([field, fieldLabel, kind, min, max]) =>
+        storeLayoutFieldHtml(id, field, fieldLabel, kind, min, max, storeLayoutState[id][field])
+      ).join('');
+      return section + rows;
+    }).join('') +
+    `<div class="chores-layout-actions">` +
+    `<button type="button" id="store-layout-reset-btn" class="big-btn">Reset to Default</button>` +
+    `<button type="button" id="store-layout-copy-btn" class="big-btn primary-btn">📋 Copy CSS</button>` +
+    `</div>`;
+  document.body.appendChild(storeLayoutPanel);
+
+  function refreshStoreLayoutDeviceLabels() {
+    const title = $('store-layout-title');
+    if (title) title.textContent = `Reward Shop Items Layout Tool (${isTouch() ? 'iPad' : 'Computer'})`;
+    STORE_LAYOUT_BUTTONS.forEach(({ id, label }) => {
+      const el = storeLayoutPanel.querySelector(`[data-device-label="${id}"]`);
+      if (el) el.textContent = `${label} -- ${isTouch() ? 'iPad-only' : 'computer-only'} values`;
+    });
+    const btn = $('store-layout-device-btn');
+    if (btn) btn.textContent = isTouch() ? '📱 Editing: iPad' : '💻 Editing: Computer';
+  }
+
+  function syncStoreLayoutControls() {
+    STORE_LAYOUT_BUTTONS.forEach(({ id }) => {
+      storeLayoutFieldsFor(id).forEach(([field, , kind]) => {
+        const idBase = `sl-${id}-${field}`;
+        const value = storeLayoutState[id][field];
+        if (kind === 'slider') {
+          const input = $(idBase);
+          if (input) input.value = value;
+        }
+        const out = $(`${idBase}-val`);
+        if (out) out.textContent = Math.round(value * 10) / 10 + '%';
+      });
+    });
+  }
+  syncStoreLayoutControls();
+  refreshStoreLayoutDeviceLabels();
+
+  // Lets a grown-up tune the iPad half from a computer (or vice versa) -- forces the real
+  // html.is-ipad class itself (same reasoning as every other layout tool here), captured once at
+  // load so Done can restore the device's own real state.
+  const STORE_LAYOUT_REAL_IS_IPAD = isTouch();
+  function setStoreLayoutPreviewDevice(wantIpad) {
+    document.documentElement.classList.toggle('is-ipad', wantIpad);
+    storeLayoutState = { ...currentStoreLayoutDefaults(), ...loadStoreLayoutDraft() };
+    STORE_LAYOUT_BUTTONS.forEach(({ id }) => { storeLayoutState[id] = clampStoreButtonState(id, storeLayoutState[id]); });
+    applyStoreLayout();
+    syncStoreLayoutControls();
+    refreshStoreLayoutDeviceLabels();
+  }
+
+  STORE_LAYOUT_BUTTONS.forEach(({ id }) => {
+    storeLayoutFieldsFor(id).forEach(([field, , kind]) => {
+      const idBase = `sl-${id}-${field}`;
+      const commit = () => {
+        applyStoreLayout();
+        syncStoreLayoutControls();
+        saveStoreLayoutDraft(storeLayoutState); // draft only, so re-opening keeps your in-progress numbers
+      };
+      if (kind === 'step') {
+        $(`${idBase}-dec`).addEventListener('click', () => {
+          storeLayoutState = { ...storeLayoutState, [id]: { ...storeLayoutState[id], [field]: clampStoreField(id, field, storeLayoutState[id][field] - STORE_LAYOUT_STEP) } };
+          commit();
+        });
+        $(`${idBase}-inc`).addEventListener('click', () => {
+          storeLayoutState = { ...storeLayoutState, [id]: { ...storeLayoutState[id], [field]: clampStoreField(id, field, storeLayoutState[id][field] + STORE_LAYOUT_STEP) } };
+          commit();
+        });
+      } else {
+        $(idBase).addEventListener('input', (e) => {
+          storeLayoutState = { ...storeLayoutState, [id]: { ...storeLayoutState[id], [field]: clampStoreField(id, field, Number(e.target.value)) } };
+          commit();
+        });
+      }
+    });
   });
 
-  $('buy-yes-btn').addEventListener('click', () => {
-    const profile = me();
-    const item = buying;
-    const coinCost = buyingCoinCost;
-    $('buy-overlay').classList.add('hidden');
-    buying = null;
-    buyingCoinCost = null;
-    if (!profile || !item) return;
-    const req = requestPurchase(profile.id, item, coinCost);
-    if (!req) {
-      Voice.speak("Hmm, you can't buy that right now.");
-      renderStore();
-      return;
+  $('store-layout-open-btn').addEventListener('click', () => {
+    applyStoreLayout();
+    refreshStoreLayoutDeviceLabels();
+    openStoreItems(currentStoreCategory);
+    storeLayoutPanel.classList.remove('hidden');
+  });
+  $('store-layout-device-btn').addEventListener('click', () => setStoreLayoutPreviewDevice(!isTouch()));
+  $('store-layout-done-btn').addEventListener('click', () => {
+    storeLayoutPanel.classList.add('hidden');
+    setStoreLayoutPreviewDevice(STORE_LAYOUT_REAL_IS_IPAD); // back to whichever device this really is
+    AppBridge.enterParentArea();
+  });
+  $('store-layout-reset-btn').addEventListener('click', () => {
+    storeLayoutState = currentStoreLayoutDefaults();
+    applyStoreLayout();
+    syncStoreLayoutControls();
+    saveStoreLayoutDraft(storeLayoutState);
+  });
+  $('store-layout-copy-btn').addEventListener('click', async () => {
+    const text = `:root {\n` +
+      `  /* ${isTouch() ? 'iPad' : 'Computer'} values */\n` +
+      STORE_LAYOUT_BUTTONS.map(({ id }) =>
+        `  ${storeLayoutVarName(id, 'x')}: ${storeLayoutState[id].x}%; ${storeLayoutVarName(id, 'y')}: ${storeLayoutState[id].y}%; ${storeLayoutVarName(id, 'w')}: ${storeLayoutState[id].w}%;`
+      ).join('\n') +
+      `\n}` +
+      (isTouch() ? `\n/* paste the lines above as a plain :root { ... } block anywhere in store-items.css/\n   reward-banner/placement.css -- no @media/class wrapper needed, these are just values; the\n   html.is-ipad-gated rules already in those files decide when each one actually gets used */` : '');
+    const btn = $('store-layout-copy-btn');
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied!';
+    } catch {
+      prompt('Copy these CSS values and send them over:', text);
     }
-    // The home-screen "Saving for..." pill that showed/cleared this was removed (no in-game way
-    // to set a goal exists since the Reward Shop redesign dropped the wishlist button it needed --
-    // a future wishlist feature will replace both), but profile.savingsGoal itself is kept and
-    // still cleared here so stale data doesn't linger for whatever reuses that field later.
-    const goal = getSavingsGoal(profile);
-    if (goal && goal.itemId === item.id) setSavingsGoal(profile.id, null);
-    Voice.speak(`Yay! Mom or Dad will bring you ${item.name} soon.`);
-    AppBridge.showToast(`🎉 Mom or Dad will bring: ${item.name}`, 2600);
-    renderStore();
+    setTimeout(() => { btn.textContent = '📋 Copy CSS'; }, 1800);
   });
 
   // ================= Parent lists =================

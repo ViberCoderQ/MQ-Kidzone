@@ -301,6 +301,11 @@ html.is-ipad #chores-screen.kz-chores-redesign .chore-card > .pic {
   background: #fff; border: 3px solid #2a7dd9; border-radius: 20px; padding: 14px;
   box-shadow: 0 10px 40px rgba(18, 44, 102, .55); color: #122c66; font: 14px system-ui; overflow-y: auto;
 }
+/* Docked right by default covers whatever's on that side of whichever screen is being tuned --
+   js/layout-tool-panel.js adds a button to every panel that toggles this, one shared preference
+   for all three tools (Chores/Home/Reward Shop) since wanting it out of the way on one almost
+   always means wanting it out of the way on every one. */
+.kz-layout-tool-panel.kz-pinned-left { right: auto; left: 12px; }
 .kz-layout-tool-panel.hidden { display: none; }
 .chores-layout-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 4px; }
 .chores-layout-head strong { font-size: 17px; }

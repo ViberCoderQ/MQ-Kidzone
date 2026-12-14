@@ -2710,21 +2710,6 @@ select.name-input { text-align: left; background: #fff; }
 /* .store-grid/.store-card* retired -- the Items Section now renders reward pills
    (store-items.css's .kz-pill, built by js/reward-pill.js) instead of plain cards. */
 
-.buy-card { max-width: 400px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
-.buy-name { font-size: 1.8rem; font-weight: 800; }
-.buy-price { font-size: 2rem; font-weight: 800; color: #c98a00; }
-.buy-actions { display: flex; gap: 1.5rem; margin-top: 0.75rem; }
-.buy-btn {
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  font-size: 3rem;
-  font-weight: 800;
-  color: #fff;
-}
-.buy-btn.no { background: #ff6b6b; box-shadow: 0 6px 0 #d64545; }
-.buy-btn.yes { background: #2ecc71; box-shadow: 0 6px 0 #22a85a; }
-
 /* ---- parent queues ---- */
 .count-badge {
   display: inline-flex;
