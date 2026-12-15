@@ -377,6 +377,16 @@ const TicTacToe = (() => {
   // before) and "literally nothing changed" (do even less).
   let mountedKey = null;
   let mountedBoard = null;
+  // The cell buttons' click listeners are only ever attached once per game (buildBoardShell runs
+  // once; every later render() for the SAME game just patches piece visuals, see patchCells) --
+  // reading `session` straight from that one-time closure meant a remote game's taps were always
+  // checked against the board exactly as it looked at mount time (empty, X's turn), forever, no
+  // matter how many real moves had landed since. For the challenger (X, who's "to move" on an
+  // empty board) that stale check always happened to pass; for the opponent (O) it never did --
+  // which is why only the challenger could ever actually move. currentSession is reassigned on
+  // EVERY render() call (both the full-mount and patch paths), so the listener below reads it
+  // instead of its own stale parameter and always checks against the real, current board.
+  let currentSession = null;
 
   function startLocalGame(meId, onChange) {
     localGame = {
@@ -594,6 +604,7 @@ const TicTacToe = (() => {
   // the ONE cell that changed touched, not all 9 recreated -- see mountedKey's declaration for why
   // that distinction matters here specifically (it didn't for War/Connect 4).
   function render(session) {
+    currentSession = session;
     if (settingsOpen) { renderSettings(session); return; }
     const body = document.getElementById('vs-play-body');
     const theme = THEMES[session.isLocal ? session.theme : themeForSessionId(session.id)] || THEMES[THEME_KEYS[0]];
@@ -680,7 +691,10 @@ const TicTacToe = (() => {
     body.querySelectorAll('.tictactoe-cell').forEach((btn) => {
       btn.addEventListener('click', () => {
         const cell = Number(btn.dataset.cell);
-        if (session.isLocal) tapCell(cell); else tapCellRemote(session, cell);
+        // currentSession, not the `session` this shell was built with -- see its declaration for
+        // why (this listener is only ever attached once per game, so `session` here would
+        // otherwise stay frozen at whatever the board looked like at mount time).
+        if (currentSession.isLocal) tapCell(cell); else tapCellRemote(currentSession, cell);
       });
     });
     document.getElementById('tictactoe-home-btn').addEventListener('click', () => {
