@@ -52,6 +52,13 @@ input {
 .screen {
   position: fixed;
   inset: 0;
+  /* js/keyboard-avoid.js keeps --kz-vvh equal to the real, live visualViewport height -- without
+     this, a focused field near the bottom can end up hidden under the on-screen keyboard: iOS
+     Safari never shrinks a position:fixed layout when the keyboard shows (only the visual
+     viewport shrinks, with the keyboard drawn on top of whatever's still "in view" by the old,
+     unshrunk layout). Falls back to 100% (today's behavior) before that script's first run/on a
+     browser without visualViewport. */
+  height: var(--kz-vvh, 100%);
   display: none;
   flex-direction: column;
   overflow-y: auto;
@@ -1035,6 +1042,10 @@ input {
 .overlay {
   position: fixed;
   inset: 0;
+  /* Same reasoning as .screen above -- an overlay card is flex-centered within this box, so
+     without shrinking it to the real visible height first, centering math runs against the
+     keyboard-covered (full, unshrunk) viewport and can land a field right behind the keyboard. */
+  height: var(--kz-vvh, 100%);
   background: rgba(40, 25, 15, 0.45);
   display: flex;
   align-items: center;
@@ -1779,6 +1790,18 @@ img.pic { object-fit: cover; border-radius: 14px; background: #fff; }
 .setup-category-limit-select { flex: none; width: auto; min-width: 9rem; }
 .setup-category-limit-extra { flex-basis: 100%; display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.2rem; }
 .setup-category-limit-type, .setup-category-limit-start { flex: none; width: auto; min-width: 12rem; }
+/* Per-kid lock status (admin-only): same flex-basis: 100% drop-to-own-line trick as
+   .setup-category-limit-extra above, one chip per kid so a sibling's lock never reads as
+   shared. .locked gets the same amber as .chore-state.waiting -- the app's existing "something's
+   pending" color -- everyone else stays neutral gray so a locked kid actually stands out. */
+.setup-category-lock-status { flex-basis: 100%; display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.3rem; }
+.setup-lock-chip {
+  display: inline-flex; align-items: center;
+  padding: 0.3rem 0.7rem; border-radius: 999px;
+  background: #f1f1f1; color: var(--ink-soft);
+  font-size: 0.85rem; font-weight: 700;
+}
+.setup-lock-chip.locked { background: #fffbea; color: #a06b00; border: 2px solid #ffd84d; }
 .vs-btn {
   flex: none;
   width: auto;

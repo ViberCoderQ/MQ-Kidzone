@@ -585,10 +585,20 @@ const KidRewards = (() => {
       speak: Voice.speak,
       autoSpeak: true,
       onBack: () => {},
-      onBuy: () => {
+      onBuy: async () => {
         const profile = me();
         if (!profile) return;
-        const req = requestPurchase(profile.id, item, coinCost);
+        let req;
+        try {
+          req = await requestPurchase(profile.id, item, coinCost);
+        } catch (err) {
+          // Request didn't actually save (see requestPurchase()'s comment in js/rewards-data.js)
+          // -- tell him outright rather than showing success for a purchase that never happened.
+          console.error('[Rewards] purchase request failed:', err);
+          Voice.speak("Hmm, that didn't work. Try again in a bit.");
+          renderStore();
+          return;
+        }
         if (!req) {
           Voice.speak("Hmm, you can't buy that right now.");
           renderStore();

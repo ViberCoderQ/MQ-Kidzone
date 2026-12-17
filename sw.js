@@ -1,7 +1,7 @@
 ﻿// Offline support. "Network first": when the iPad is online it always gets the newest files
 // from Netlify (so a new deploy shows up right away), and a copy of each file is kept. When it's
 // offline, the kept copy is used instead, so the app still opens and works.
-const CACHE = 'family-app-v170-fix-tictactoe-opponent-turn';
+const CACHE = 'family-app-v172-keyboard-avoid';
 const CORE = [
   './',
   'index.html',
@@ -21,6 +21,7 @@ const CORE = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'js/config.js',
+  'js/keyboard-avoid.js',
   'js/supabase-client.js',
   'js/parent-auth.js',
   'js/store.js',

@@ -340,11 +340,48 @@ function categoryWithinLimit(profileId, category) {
   });
 }
 
+// Same rule as categoryWithinLimit() above, but for Setup's admin-only display instead of the
+// purchase gate: works out not just whether this one kid is locked out of this category right
+// now, but WHEN it opens back up for him (per kid, since siblings don't share this lock -- a
+// once-a-week category is "once a week per kid", not "once a week for the family"). A waiting
+// (not yet delivered) request has no fixed resolution date -- it opens up whenever a parent
+// decides it, not on a timer -- so that case is flagged separately rather than given a fake
+// unlockAt. Returns null when he isn't locked out at all.
+function categoryLockInfo(profileId, category) {
+  if (!category) return null;
+  const cfg = (getSettings().categoryLimits || {})[category];
+  if (!cfg || cfg.limit !== 'week') return null;
+  const now = new Date();
+  const weekStart = startOfCustomWeek(now, cfg.weekStartDay || 0);
+  let unlockAt = null;
+  for (const r of loadRequests(profileId)) {
+    if (r.category !== category || r.status === 'declined') continue;
+    if (r.status === 'waiting') return { waiting: true, unlockAt: null };
+    if (cfg.windowType === 'rolling') {
+      const deliveredAt = new Date(r.decidedAt || r.at);
+      const at = new Date(deliveredAt.getTime() + WEEK_MS);
+      if (at > now && (!unlockAt || at > unlockAt)) unlockAt = at;
+    } else if (new Date(r.at) >= weekStart) {
+      const at = new Date(weekStart.getTime() + WEEK_MS);
+      if (!unlockAt || at > unlockAt) unlockAt = at;
+    }
+  }
+  return unlockAt ? { waiting: false, unlockAt } : null;
+}
+
 // coinsPrice: the coin price the kid was just shown (see coinsForDollarPrice() in js/coins.js) --
 // passed in rather than read off item.dollarPriceCents here, so what gets charged is exactly what
 // he saw on the buy-confirm screen a moment ago, even if a grown-up changes the real-world price or
 // his allowance in between.
-function requestPurchase(profileId, item, coinsPrice) {
+// Now async and awaits the Supabase insert before touching requestsCache -- it used to add the
+// request (and thus reserve his coins) immediately and fire the insert in the background, only
+// logging a failure. That made a failed insert invisible until the next periodic
+// refreshRewardsData() (js/kid-rewards.js's 10s store-screen poll) silently overwrote the cache
+// with the server's copy, which never had the row: his coins would "come back" on their own a few
+// seconds later and the request would never reach a parent's queue, with no indication anything
+// had gone wrong. Throwing here instead of swallowing the error lets the caller tell him that
+// happened, rather than celebrating a purchase that was never actually recorded.
+async function requestPurchase(profileId, item, coinsPrice) {
   if (coinsPrice == null || spendableCoins(profileId) < coinsPrice
     || boughtWithinLimit(profileId, item) || categoryWithinLimit(profileId, item.category)) return null;
   const familyId = ParentAuth.getFamilyId();
@@ -359,18 +396,20 @@ function requestPurchase(profileId, item, coinsPrice) {
     at: new Date().toISOString(),
     url: item.url || null,
   };
-  const list = requestsCache.get(profileId) || [];
-  list.unshift(req);
-  requestsCache.set(profileId, list);
   if (familyId) {
-    supabaseClient.from('store_requests').insert({
+    const { error } = await supabaseClient.from('store_requests').insert({
       id: req.id, family_id: familyId, kid_id: profileId, item_id: req.itemId,
       name: req.name, picture: req.picture, price: req.price, category: req.category,
       status: req.status, requested_at: req.at, product_url: req.url,
-    }).then(({ error }) => {
-      if (error) console.error('[Rewards] could not save purchase request:', error);
     });
+    if (error) {
+      console.error('[Rewards] could not save purchase request:', error);
+      throw error;
+    }
   }
+  const list = requestsCache.get(profileId) || [];
+  list.unshift(req);
+  requestsCache.set(profileId, list);
   return req;
 }
 

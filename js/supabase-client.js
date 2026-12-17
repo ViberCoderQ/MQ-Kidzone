@@ -10,3 +10,17 @@ const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     storageKey: 'family-app.supabase-auth',
   },
 });
+
+// autoRefreshToken schedules its refresh via a plain setTimeout, which iPad Safari can stop
+// firing at all once the tab's backgrounded for a while (screen locked, app-switched away from --
+// exactly what happens to whichever kid is waiting on a VS game for the other one to take their
+// turn, over several rounds). If the access token expires with no refresh having run, every
+// Supabase call silently starts failing as if signed out, with no error dialog -- indistinguishable
+// from a real sign-out to whoever's holding that iPad. Supabase's own documented fix for
+// browser/WebView backgrounding: stop the refresh loop while hidden (no point retrying into a
+// throttled timer) and force an immediate refresh check the moment the tab's visible again,
+// before whatever expired silently during that gap.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') supabaseClient.auth.startAutoRefresh();
+  else supabaseClient.auth.stopAutoRefresh();
+});

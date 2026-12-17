@@ -211,11 +211,13 @@ const Setup = (() => {
           <select class="name-input small-input setup-category-limit-start${cfg && cfg.windowType === 'rolling' ? ' hidden' : ''}">
             ${WEEKDAY_LABELS.map((wlabel, n) => `<option value="${n}"${cfg && cfg.weekStartDay === n ? ' selected' : ''}>Resets ${wlabel}</option>`).join('')}
           </select>
-        </div>`;
+        </div>
+        <div class="setup-category-lock-status${cfg ? '' : ' hidden'}">${categoryLockChipsHtml(category)}</div>`;
       const limitSelect = row.querySelector('.setup-category-limit-select');
       const extra = row.querySelector('.setup-category-limit-extra');
       const typeSelect = row.querySelector('.setup-category-limit-type');
       const startSelect = row.querySelector('.setup-category-limit-start');
+      const lockStatus = row.querySelector('.setup-category-lock-status');
 
       async function save() {
         const next = { ...getSettings().categoryLimits };
@@ -232,6 +234,9 @@ const Setup = (() => {
         try {
           await saveCategoryLimits(next);
           setStatus('✅ Saved', 'ok');
+          // windowType/weekStartDay changes shift when each kid's lock resets, so recompute now
+          // that getSettings().categoryLimits reflects what was just saved.
+          lockStatus.innerHTML = categoryLockChipsHtml(category);
         } catch (err) {
           console.error('[Setup] could not save reward shop category limits:', err);
           setStatus('Could not save -- check your connection', 'error');
@@ -239,7 +244,9 @@ const Setup = (() => {
       }
 
       limitSelect.addEventListener('change', () => {
-        extra.classList.toggle('hidden', limitSelect.value !== 'week');
+        const on = limitSelect.value === 'week';
+        extra.classList.toggle('hidden', !on);
+        lockStatus.classList.toggle('hidden', !on);
         save();
       });
       typeSelect.addEventListener('change', () => {
@@ -250,6 +257,28 @@ const Setup = (() => {
 
       box.appendChild(row);
     });
+  }
+
+  // Per-kid lock status for a category's "once a week" rule -- admin-only visibility into
+  // categoryLockInfo() (js/rewards-data.js), the same logic that already drives the real purchase
+  // gate. One chip per kid, never a single category-wide status, since the lock itself is per kid
+  // (a sibling buying from a category doesn't lock it for anyone else).
+  function categoryLockChipsHtml(category) {
+    return loadProfiles().map((k) => {
+      const info = categoryLockInfo(k.id, category);
+      return `<span class="setup-lock-chip${info ? ' locked' : ''}">${esc(k.name)}: ${esc(categoryLockStatusText(info))}</span>`;
+    }).join('');
+  }
+
+  // info is whatever categoryLockInfo() returned: null (not locked), { waiting: true } (an
+  // outstanding request from this category is still waiting on a parent, which has no fixed
+  // resolution date), or { waiting: false, unlockAt } (locked until that moment).
+  function categoryLockStatusText(info) {
+    if (!info) return 'unlocked';
+    if (info.waiting) return 'locked · waiting on delivery';
+    const days = Math.ceil((info.unlockAt - new Date()) / 86400000);
+    if (days <= 0) return 'locked · resets today';
+    return `locked · resets in ${days} day${days === 1 ? '' : 's'}`;
   }
 
   // ---------- chores + store lists ----------
