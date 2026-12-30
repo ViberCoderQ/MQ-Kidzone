@@ -23,11 +23,8 @@ html.is-ipad #store-intro-screen .store-intro-inner {
   background: url('assets/store-intro/store-intro-ipad.png') center / 100% 100% no-repeat;
 }
 
-/* Home pill: pinned directly to #store-intro-screen (the true, always-fully-visible screen),
-   not a child of .store-intro-inner (the locked/cropped art box) -- same reasoning as the
-   Home screen's settings gear, so it can never be cropped off on a ratio mismatch. Same look
-   as the Chores screen's Home pill (chores-redesign.css's kz-chores-home), copied rather than
-   shared since that one is scoped under #chores-screen only. */
+/* Both Home buttons sit on the visible screen outside the scaled artwork. */
+#live-board .board-home,
 #store-intro-screen .kz-store-intro-home {
   position: absolute; top: 1.5%; left: 1.5%; z-index: 10;
   width: 6.8%; aspect-ratio: 1402 / 1122; height: auto;

@@ -327,7 +327,22 @@ const Setup = (() => {
     renderList($('setup-chore-list'), getSettings().chores, choreScheduleText, 'chores');
   }
   function renderStore() {
-    renderList($('setup-store-list'), getSettings().store, (i) => `${limitText(i)} · ${storeItemCoinsText(i)}`, 'store');
+    renderList($('setup-store-list'), getSettings().store, (i) => {
+      const forText = itemKidsText(i);
+      return `${forText ? `${forText} · ` : ''}${limitText(i)} · ${storeItemCoinsText(i)}`;
+    }, 'store');
+  }
+
+  // null (not just "Everyone") when unrestricted, so renderStore() above can leave the common
+  // case -- every kid can buy it -- out of the row entirely instead of cluttering every item with
+  // "Everyone ·". Only items actually limited to specific kids (e.g. a sleepover request arranged
+  // for just one of them) get a visible tag.
+  function itemKidsText(item) {
+    const ids = item.kids || [];
+    if (!ids.length) return null;
+    const profiles = loadProfiles();
+    const names = ids.map((id) => profiles.find((p) => p.id === id)?.name || '?');
+    return `Just ${names.join(', ')}`;
   }
 
   // Real-world price, admin-facing only -- the dollar amount itself is never shown to a kid.
@@ -373,7 +388,7 @@ const Setup = (() => {
     const isNew = !item;
     const base = item ? clone(item) : (kind === 'chores'
       ? { name: '', picture: { type: 'emoji', value: '⭐' }, coins: 2, kids: [], days: [], kidDays: {} }
-      : { name: '', picture: { type: 'emoji', value: '🎁' }, dollarPriceCents: null, limit: null, category: null });
+      : { name: '', picture: { type: 'emoji', value: '🎁' }, dollarPriceCents: null, limit: null, category: null, kids: [] });
     editing = { kind, item: base, original: item, isNew };
     editPicture = base.picture;
 
@@ -394,7 +409,11 @@ const Setup = (() => {
       amountInput.inputMode = 'decimal';
       amountInput.value = base.dollarPriceCents != null ? (base.dollarPriceCents / 100).toFixed(2) : '';
     }
-    $('setup-item-kids-field').classList.toggle('hidden', kind !== 'chores');
+    // Who it's "for": chores use this to pick who the chore applies to, store items reuse the
+    // exact same chip row (editing.item.kids, renderKidChips() below) to pick who's allowed to
+    // buy it -- only the label and whether the day-picker also shows differ by kind.
+    $('setup-item-kids-field').classList.remove('hidden');
+    $('setup-item-kids-label').textContent = kind === 'chores' ? 'For' : 'Who can buy it?';
     $('setup-item-days-field').classList.toggle('hidden', kind !== 'chores');
     $('setup-item-limit-field').classList.toggle('hidden', kind !== 'store');
     $('setup-item-limit').value = base.limit || '';
@@ -404,13 +423,15 @@ const Setup = (() => {
     $('setup-item-coins-field').classList.toggle('hidden', kind !== 'store');
     if (kind === 'store') { renderCategoryOptions(base.category); renderItemCoinsPreview(); }
     $('setup-item-delete-btn').classList.toggle('hidden', isNew);
-    if (kind === 'chores') { renderKidChips(); renderDayChips(); }
+    renderKidChips();
+    if (kind === 'chores') renderDayChips();
     renderPicturePicker();
     $('setup-item-overlay').classList.remove('hidden');
     setTimeout(() => $('setup-item-name').focus(), 50);
   }
 
   function renderPicturePicker() {
+    $('setup-pic-preview').classList.toggle('chore-photo-preview', editing?.kind === 'chores' && editPicture?.type === 'image');
     $('setup-pic-preview').innerHTML = pictureHtml(editPicture, 'pic-lg');
     const grid = $('setup-emoji-grid');
     grid.innerHTML = '';
@@ -465,7 +486,9 @@ const Setup = (() => {
   }
 
   // Kid-targeting uses each kid's real (Supabase) id now, not their name -- real ids can't
-  // collide or go stale the way matching by typed name could.
+  // collide or go stale the way matching by typed name could. Shared by both chores (who it
+  // applies to) and store items (who's allowed to buy it) -- renderDayChips() only matters for
+  // chores, so it's skipped entirely for a store item's kid-picker.
   function renderKidChips() {
     const box = $('setup-item-kids');
     box.innerHTML = '';
@@ -474,7 +497,11 @@ const Setup = (() => {
     all.type = 'button';
     all.className = 'setup-chip' + (chosen.length === 0 ? ' on' : '');
     all.textContent = 'Everyone';
-    all.addEventListener('click', () => { editing.item.kids = []; renderKidChips(); renderDayChips(); });
+    all.addEventListener('click', () => {
+      editing.item.kids = [];
+      renderKidChips();
+      if (editing.kind === 'chores') renderDayChips();
+    });
     box.appendChild(all);
     const kids = loadProfiles();
     kids.forEach((k) => {
@@ -486,7 +513,7 @@ const Setup = (() => {
         const list = editing.item.kids || [];
         editing.item.kids = list.includes(k.id) ? list.filter((id) => id !== k.id) : [...list, k.id];
         renderKidChips();
-        renderDayChips();
+        if (editing.kind === 'chores') renderDayChips();
       });
       box.appendChild(b);
     });
@@ -614,17 +641,15 @@ const Setup = (() => {
       const boxLeft = boxRect.left - vpRect.left;
       const boxTop = boxRect.top - vpRect.top;
       const coverScale = Math.max(boxRect.width / img.naturalWidth, boxRect.height / img.naturalHeight);
-      const containScale = Math.min(boxRect.width / img.naturalWidth, boxRect.height / img.naturalHeight);
-      const minScale = containScale * 0.5;
       choreCropState = {
         naturalW: img.naturalWidth, naturalH: img.naturalHeight,
         boxLeft, boxTop, boxW: boxRect.width, boxH: boxRect.height,
-        minScale, maxScale: coverScale * 4, scale: coverScale,
+        minScale: coverScale, maxScale: coverScale * 4, scale: coverScale,
       };
       choreCropState.offsetX = boxLeft + boxRect.width / 2 - (img.naturalWidth * coverScale) / 2;
       choreCropState.offsetY = boxTop + boxRect.height / 2 - (img.naturalHeight * coverScale) / 2;
       choreClampCropOffset();
-      choreCropZoomInput.value = Math.round(((coverScale - minScale) / (choreCropState.maxScale - minScale)) * 100);
+      choreCropZoomInput.value = 0;
       choreRenderCropImage();
     });
   }
@@ -718,19 +743,19 @@ const Setup = (() => {
   $('chore-pic-crop-save-btn').addEventListener('click', () => {
     if (!choreCropState) return;
     const s = choreCropState;
-    const srcX = (s.boxLeft - s.offsetX) / s.scale;
-    const srcY = (s.boxTop - s.offsetY) / s.scale;
-    const srcW = s.boxW / s.scale;
-    const srcH = s.boxH / s.scale;
-    const outW = 480;
-    const outH = Math.round(outW / (s.boxW / s.boxH));
+    // Keep floating-point rounding at the edges inside the original photo.
+    const srcW = Math.min(s.naturalW, s.boxW / s.scale);
+    const srcH = Math.min(s.naturalH, s.boxH / s.scale);
+    const srcX = Math.max(0, Math.min(s.naturalW - srcW, (s.boxLeft - s.offsetX) / s.scale));
+    const srcY = Math.max(0, Math.min(s.naturalH - srcH, (s.boxTop - s.offsetY) / s.scale));
+    const outW = 110 * 5;
+    const outH = 91 * 5;
     const canvas = document.createElement('canvas');
     canvas.width = outW;
     canvas.height = outH;
     const ctx = canvas.getContext('2d');
-    // Zoomed out past "fits the box" leaves a gap on one or both axes -- fill it white first so
-    // JPEG export (no alpha channel) doesn't turn that gap black.
-    ctx.fillStyle = '#ffffff';
+    // Composite transparent pixels on the board color before JPEG export.
+    ctx.fillStyle = '#fff0d0';
     ctx.fillRect(0, 0, outW, outH);
     ctx.drawImage(choreCropImg, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
     closeChorePicCropper();
@@ -739,7 +764,7 @@ const Setup = (() => {
 
   // ---- Store Item Picture crop dialog: same pan/zoom-inside-a-shaped-box interaction as the
   // Chore Picture crop dialog above, just against #store-pic-crop-box's own shape (a stadium
-  // matching .kz-pill__photo's real on-screen ratio, not a tall rectangle) -- producing a
+  // matching .kz-pill__photo's real on-screen ratio, different from the chore photo) -- producing a
   // pendingPhotos blob (via adoptPicture) the same way. ----
   let storeCropState = null;
   const storeCropPointers = new Map();

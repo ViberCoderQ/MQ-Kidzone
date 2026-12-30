@@ -1910,12 +1910,58 @@ const CanvasEngine = (() => {
   function setColor(c) { color = c; }
   function setTool(t) { stopSprayLoop(); tool = t; }
   function setBrushSize(size) { brushSize = size; }
+  // Sample recent undo patches only when saving. Work backwards on a thumbnail
+  // so replay never touches the drawing, undo history, or the live painting loop.
+  function galleryReplay() {
+    if (!undoStack.length || !canvas.width || !canvas.height) return null;
+    try {
+      const thumb = document.createElement("canvas");
+      const scale = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+      const w = thumb.width = Math.max(1, Math.round(canvas.width * scale));
+      const h = thumb.height = Math.max(1, Math.round(canvas.height * scale));
+      const g = thumb.getContext("2d");
+      g.imageSmoothingEnabled = false;
+      g.drawImage(canvas, 0, 0, w, h);
+      const pixels = g.getImageData(0, 0, w, h);
+      const sx = canvas.width / w, sy = canvas.height / h;
+      const frames = [];
+      let bytes = 0;
+      const stride = Math.ceil(undoStack.length / 12);
+      for (let i = undoStack.length - 1; i >= 0; i--) {
+        const { x, y, before } = undoStack[i];
+        const right = Math.min(w, Math.ceil((x + before.width) / sx));
+        const bottom = Math.min(h, Math.ceil((y + before.height) / sy));
+        for (let row = Math.floor(y / sy); row < bottom; row++) {
+          const py = Math.floor((row + .5) * sy) - y;
+          if (py < 0 || py >= before.height) continue;
+          for (let col = Math.floor(x / sx); col < right; col++) {
+            const px = Math.floor((col + .5) * sx) - x;
+            if (px < 0 || px >= before.width) continue;
+            const src = (py * before.width + px) * 4;
+            const dest = (row * w + col) * 4;
+            for (let c = 0; c < 4; c++) pixels.data[dest+c] = before.data[src+c];
+          }
+        }
+        if (i % stride) continue;
+        g.putImageData(pixels, 0, 0);
+        const frame = thumb.toDataURL("image/jpeg", .78);
+        bytes += frame.length;
+        if (bytes > 256 * 1024) break;
+        frames.unshift(frame);
+      }
+      return frames.length ? frames : null;
+    } catch (error) {
+      console.warn("[Gallery] Replay unavailable", error);
+      return null;
+    }
+  }
+
   function getCanvas() { return canvas; }
   function getTool() { return tool; }
 
   return {
     init, loadBlank, loadTemplate, loadSavedArtwork, clearToBlank, clearToTemplate,
-    undo, redo, setColor, setTool, getTool, setBrushSize, getCanvas,
+    undo, redo, setColor, setTool, getTool, setBrushSize, getCanvas, galleryReplay,
     zoomIn, zoomOut, resetZoom, isZoomedOrPanned, getZoomScale, isAtMinZoom, isAtMaxZoom, setOnZoomChange,
     setOnColorPicked,
     getEditCount: () => editCount,

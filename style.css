@@ -3106,12 +3106,7 @@ select.name-input { text-align: left; background: #fff; }
 .mystery-tiles i.open { opacity: 0; transform: scale(0.6); }
 .mystery-keyboard { width: 100%; }
 
-/* Shared shell for any "position/zoom a photo inside a box shaped like its real destination
-   slot" dialog -- used by the Child Photo crop dialog (#kid-photo-crop-dialog, box ratio 1/1
-   matching #kz-chores-avatar) and the Chore Picture crop dialog (#chore-pic-crop-dialog, box
-   ratio 28.8/62.4 matching .chore-card > .pic, both in chores-redesign.css). Only the box's own
-   shape (aspect-ratio/border-radius) differs per dialog -- set on each one's own #id below,
-   not here. */
+/* Each photo dialog sets its crop frame to match its destination. */
 .photo-crop-dialog {
   position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center;
   background: rgba(10, 14, 20, 0.55); padding: 16px;
@@ -3136,16 +3131,14 @@ select.name-input { text-align: left; background: #fff; }
   box-shadow: 0 0 0 2000px rgba(10, 14, 20, 0.62); pointer-events: none;
 }
 #kid-photo-crop-box { aspect-ratio: 1; border-radius: 23%; }
-/* Tracks the same --kzc-chore-pic-width/height-scale vars as the real picture box in
-   chores-redesign.css, so widening/heightening it via the Chores Layout Tool reshapes this
-   crop box to match -- otherwise cropping a photo here could leave it looking wrong once
-   displayed in a box tuned to a different shape. */
-#chore-pic-crop-box {
-  aspect-ratio: calc(28.8 * var(--kzc-chore-pic-width-scale, 1)) / calc(62.4 * var(--kzc-chore-pic-height-scale, 1));
-  border-radius: 12%;
+/* Match the live chore board photo slot on every device. */
+#chore-pic-crop-box { box-sizing: border-box; aspect-ratio: 110 / 91; border-radius: 9.09% / 10.99%; }
+#chore-pic-crop-img { max-width: none; max-height: none; background: #fff0d0; }
+#setup-pic-preview.chore-photo-preview {
+  box-sizing: content-box; width: 110px; height: 91px; border-radius: 13px; overflow: hidden; padding: 0;
 }
-html.is-ipad #chore-pic-crop-box {
-  aspect-ratio: calc(28.8 * var(--kzc-chore-pic-width-scale-ipad, 1)) / calc(62.4 * var(--kzc-chore-pic-height-scale-ipad, 1));
+#setup-pic-preview.chore-photo-preview img {
+  display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 0;
 }
 /* store-items.css's .kz-pill__photo isn't a plain circle -- --photo-w/--photo-h are percentages
    of the PILL's own width/height, and the pill itself is a short, wide capsule (--si-w% of a

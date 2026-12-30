@@ -24,9 +24,11 @@ const KidRewards = (() => {
   // getCoinBalance(), which is a separate cache only refreshCoinLedger() updates. Without it, the
   // chore flips to "approved" here while the coin total stays stuck at whatever it was at sign-in.
   function choresScreenActive() { return $('chores-screen').classList.contains('active'); }
-  function openChores() {
-    renderChores();
+  const liveBoard = createChoreBoard($('chores-screen'));
+  function openChores(layoutPreview = false) {
+    liveBoard.show(layoutPreview === true);
     AppBridge.showScreen('chores-screen');
+    renderChores();
     Promise.all([refreshRewardsData(), refreshCoinLedger()])
       .then(() => { if (choresScreenActive()) renderChores(); })
       .catch((err) => console.error('[Rewards] could not refresh chores:', err));
@@ -88,13 +90,14 @@ const KidRewards = (() => {
     nameEl.textContent = `${profile.name}’s Chores`;
     nameEl.setAttribute('textLength', Math.min(680, Math.max(490, (profile.name.length + 9) * 39)));
     centerChoresSignText();
+    return approved;
   }
 
   function renderChores() {
     const profile = me();
     if (!profile) return;
-    document.getElementById('chores-screen').classList.add('kz-chores-redesign');
-    renderChoresBanner(profile);
+    const live = $('chores-screen').classList.contains('live-chores');
+    const approved = renderChoresBanner(profile);
     const list = $('chore-list');
     list.innerHTML = '';
     const chores = todaysChoresFor(profile);
@@ -108,7 +111,10 @@ const KidRewards = (() => {
           <span class="chore-card-name">${esc(chore.name)}</span>
           <span class="chore-card-coins">${chore.coins} Coins</span>
         </div>`;
-      card.appendChild(Voice.button(`${chore.name}. ${coins(chore.coins)}.`, 'corner'));
+      if (live) liveBoard.decorate(card, chore, entry);
+      const instruction = !live ? '' : !entry ? ' Tap To Do when you finish.' :
+        entry.status === 'waiting' ? ' Waiting for approval.' : ' Completed.';
+      card.appendChild(Voice.button(`${chore.name}. ${coins(chore.coins)}.${instruction}`, 'corner'));
 
       const action = document.createElement('div');
       action.className = 'chore-card-action';
@@ -116,9 +122,22 @@ const KidRewards = (() => {
         const done = document.createElement('button');
         done.type = 'button';
         done.className = 'done-btn';
-        done.textContent = 'Done!';
+        done.textContent = live ? 'To Do' : 'Done!';
+        done.setAttribute('aria-label', 'Mark ' + chore.name + ' done');
         done.addEventListener('click', async () => {
-          await markChoreDone(profile.id, chore);
+          if (done.disabled || me()?.id !== profile.id) return;
+          done.disabled = true;
+          try {
+            const entry = await markChoreDone(profile.id, chore);
+            if (!entry || me()?.id !== profile.id || !choresScreenActive()) return;
+          } catch (error) {
+            console.error('[Rewards] Chore submission failed', error);
+            if (me()?.id === profile.id && choresScreenActive()) {
+              Voice.speak('That did not save. Please try again.');
+              renderChores();
+            }
+            return;
+          } finally { done.disabled = false; }
           Voice.speak('Great job! Mom or Dad will check it.');
           renderChores();
         });
@@ -128,9 +147,14 @@ const KidRewards = (() => {
       } else {
         action.innerHTML = `<span class="chore-state approved">✅ ${entry.paid ? `+${entry.paid}` : 'Done'}</span>`;
       }
+      if (live && entry) {
+        action.firstElementChild.textContent = entry.status === 'waiting' ? 'Pending' : 'Done';
+        action.firstElementChild.setAttribute('aria-label', entry.status === 'waiting' ? 'Waiting for approval' : coins(entry.paid || 0) + ' paid');
+      }
       card.appendChild(action);
       list.appendChild(card);
     });
+    liveBoard.refresh(profile, approved, chores.length, spendableCoins(profile.id));
   }
 
   // ---- Chores Layout Tool: a throwaway tuning aid, not a shipped feature. Adjust sliders
@@ -313,7 +337,7 @@ const KidRewards = (() => {
   $('chores-layout-open-btn').addEventListener('click', () => {
     applyChoresLayout(choresLayoutState);
     refreshChoresDeviceLabels();
-    openChores();
+    openChores(true);
     $('chores-layout-panel').classList.remove('hidden');
   });
   $('chores-layout-device-btn').addEventListener('click', () => setChoresPreviewDevice(!isTouch()));
@@ -548,8 +572,12 @@ const KidRewards = (() => {
     // A "once per kid"/"once for the whole family" item actually disappears once it's gone,
     // rather than just sitting there blocked -- unlike a day/week limit, which still shows (just
     // un-tappable) so he can see "oh, I already got my thing today" instead of it vanishing.
+    // An item set to specific kids (Setup > an item's "Who can buy it?") disappears the same way
+    // for everyone else -- e.g. a sleepover request arranged for just one of them shouldn't even
+    // hint to a sibling that it exists, let alone let him tap it.
     const items = getSettings().store
       .filter((i) => !i.category || i.category === currentStoreCategory)
+      .filter((i) => !i.kids || !i.kids.length || i.kids.includes(profile.id))
       .filter((i) => !['onceKid', 'onceFamily'].includes(i.limit) || !boughtWithinLimit(profile.id, i))
       .map((i) => ({ item: i, coinCost: coinsForDollarPrice(i.dollarPriceCents, profile) }))
       .filter(({ coinCost }) => coinCost != null);

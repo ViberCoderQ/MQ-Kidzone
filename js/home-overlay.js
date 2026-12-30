@@ -1,23 +1,6 @@
-/* Sets accessible labels on every Kid Zone home-screen button, and owns the Button Layout
-   Tool (Grown-ups > Home Screen Buttons): a live tuning panel for all nine home buttons
-   (Games/Coloring/Reading/Math/Puzzles/Music + My Chores/Rewards Store + the Grown-ups gear),
-   each a standalone sprite positioned in home-overlay.css via CSS custom properties
-   (--kzb-<id>-x/-y/-w).
-
-   Every value here is a % -- of the full screen for position (left/top), of the full screen
-   width for size -- not a pixel-rect tied to one shared background image's grid. That's what
-   makes "bigger/smaller" and "left/right/up/down" work identically whether this is viewed on
-   an iPad or a computer: a button's % position/size scales with whatever screen it's on, and
-   its aspect-ratio (set per-button in CSS, not here) keeps it from ever distorting since only
-   width is adjustable -- height always follows automatically.
-
-   Same "adjust while looking at the real screen, then Copy and bake the numbers in for good"
-   pattern as the Chores Layout Tool (js/kid-rewards.js). */
+// The responsive home uses the original buttons and parent tuning controls.
 (() => {
-  // Computer and iPad each have their own default x/y/w per button now (two different
-  // background images -- see home-overlay.css -- put the row/banner in different spots).
-  // ipad: mirrors the CSS's own --kzb-<id>-*-ipad fallbacks, kept in sync by hand whenever
-  // those are re-baked.
+  // Retain the original per-device baselines for existing layout drafts.
   const BUTTONS = [
     { id: 'games', label: 'Games', computer: { x: 3.6, y: 45.6, w: 16 }, ipad: { x: 3.6, y: 50.6, w: 16.5 } },
     { id: 'coloring', label: 'Coloring', computer: { x: 18.7071, y: 45.6, w: 16 }, ipad: { x: 18.7071, y: 50.6, w: 16.5 } },
@@ -47,8 +30,8 @@
     // on .profile-banner itself and cqw scoping follows the real DOM ancestor chain, not the
     // positioning/containing-block chain x/y/w above are subject to) -- see FIELD_UNIT/
     // SIZE_FIELD below.
-    { id: 'profile-banner-name', label: 'Banner: Name', computer: { x: 39.2726, y: 17.9558, w: 50.8, size: 10 }, ipad: { x: 39.2726, y: 17.9558, w: 51.2431, size: 9 }, fields: ['x', 'y', 'w', 'size'] },
-    { id: 'profile-banner-coins', label: 'Banner: Coin Count', computer: { x: 35.2989, y: 22.2, w: 51.9, size: 7 }, ipad: { x: 35.2989, y: 22.2222, w: 57.1082, size: 7 }, fields: ['x', 'y', 'w', 'size'] },
+    { id: 'profile-banner-name', label: 'Banner: Name', computer: { x: 39.27, y: 14.5, w: 51, size: 10 }, ipad: { x: 39.27, y: 14.5, w: 51, size: 10 }, fields: ['x', 'y', 'w', 'size'] },
+    { id: 'profile-banner-coins', label: 'Banner: Coin Count', computer: { x: 34, y: 0, w: 60, size: 7 }, ipad: { x: 34, y: 0, w: 60, size: 7 }, fields: ['x', 'y', 'w', 'size'] },
   ];
   const ICON_IDS = ['games', 'coloring', 'reading', 'math', 'puzzles', 'music'];
 
@@ -58,17 +41,17 @@
   // color/outline/shadow for both name and coin count (home-overlay.css's .profile-banner-name,
   // .profile-banner-coins rule already treats them as one look), but separate font pickers since
   // the handoff asked for "Username font" and "Coin balance font" as distinct settings.
-  const FONT_OPTIONS = [{ value: "'Lilita One'", label: 'Lilita One' }, { value: 'sans-serif', label: 'System default' }];
+  const FONT_OPTIONS = [{ value: "'Arial Rounded MT Bold', Arial", label: 'Rounded' }, { value: "'Lilita One'", label: 'Lilita One' }, { value: 'sans-serif', label: 'System default' }];
   const STYLE_CONTROLS = [
     { id: 'profile-text-color', label: 'Text color', cssVar: '--kzb-profile-text-color', type: 'color', default: '#ffffff' },
     { id: 'profile-text-outline-color', label: 'Outline color', cssVar: '--kzb-profile-text-outline-color', type: 'color', default: '#020203' },
-    { id: 'profile-text-outline-w', label: 'Outline thickness', cssVar: '--kzb-profile-text-outline-w', type: 'range', min: 0, max: 4, step: 0.1, unit: 'px', default: 4 },
+    { id: 'profile-text-outline-w', label: 'Outline thickness', cssVar: '--kzb-profile-text-outline-w', type: 'range', min: -0.1, max: 4, step: 0.1, unit: 'px', default: -0.1 },
     // onValue mirrors home-overlay.css's own fallback exactly -- the toggle just swaps the whole
     // shadow declaration in or out, rather than tracking offset/blur/color as separate controls.
     { id: 'profile-text-shadow', label: 'Text shadow', cssVar: '--kzb-profile-text-shadow', type: 'checkbox', default: false,
       onValue: '0 2px 0 var(--kzb-profile-text-outline-color, #020203), 0 3px 3px rgba(0, 0, 0, 0.35)', offValue: 'none' },
-    { id: 'profile-name-font', label: 'Username font', cssVar: '--kzb-profile-name-font', type: 'select', options: FONT_OPTIONS, default: "'Lilita One'" },
-    { id: 'profile-coins-font', label: 'Coin balance font', cssVar: '--kzb-profile-coins-font', type: 'select', options: FONT_OPTIONS, default: "'Lilita One'" },
+    { id: 'profile-name-font', label: 'Username font', cssVar: '--kzb-profile-name-font', type: 'select', options: FONT_OPTIONS, default: FONT_OPTIONS[0].value },
+    { id: 'profile-coins-font', label: 'Coin balance font', cssVar: '--kzb-profile-coins-font', type: 'select', options: FONT_OPTIONS, default: FONT_OPTIONS[0].value },
   ];
 
   // Left/right had no bounds at all -- repeatedly tapping it could push a button to an extreme
@@ -104,20 +87,7 @@
     return out;
   }
 
-  // The Home background is a completely different image on touch devices (icons/
-  // home-background-ipad.png vs icons/home-background.png -- see home-overlay.css), with its
-  // own button-row position and its own wooden banner position. So every button gets its own
-  // -ipad-suffixed set of CSS vars, read only inside home-overlay.css's html.is-ipad-gated rules,
-  // instead of sharing one value with the computer.
-  //
-  // Reads the exact same html.is-ipad class every one of those CSS rules is gated on (set once,
-  // synchronously, by the inline script at the top of index.html's <head>) -- not
-  // matchMedia('(pointer: coarse)'), which a touchscreen Windows laptop reports true for even
-  // docked with a mouse attached (that was the original bug this used to guard against with a
-  // live re-check instead of a cached one: toggling DevTools' device emulation mid-session used
-  // to desync a frozen JS boolean from CSS's live-reevaluating media query -- reading the same
-  // class JS and CSS both already agree on sidesteps that class of bug entirely, since there's
-  // only one signal to go stale instead of two that could disagree).
+  // Keep independent parent adjustments for computer and iPad.
   function isTouch() { return document.documentElement.classList.contains('is-ipad'); }
   // Lets a grown-up tune the iPad half of this tool from a computer (or vice versa) -- without
   // this, isTouch() only ever reflects whichever device is physically open right now, so the
@@ -158,17 +128,18 @@
       const label = match ? match.label : id;
       btn.setAttribute('aria-label', label);
       btn.title = label;
+      const badge = btn.querySelector('.tile-count, .soon-badge');
+      if (badge) btn.setAttribute('aria-description', badge.textContent);
     }
   }
   // renderSectionGrid() (js/app.js) clears and rebuilds these buttons every time the kid
   // enters the home screen, so re-apply labels whenever that happens.
-  new MutationObserver(applyLabels).observe(grid, { childList: true });
+  new MutationObserver(() => { applyLabels(); positionHome(); }).observe(grid, { childList: true });
   applyLabels();
 
-  // ---- Button Layout Tool: a throwaway tuning aid, not a shipped feature (same convention
-  // as js/kid-rewards.js's Chores Layout Tool) -- draft-only in localStorage, under its own
-  // key (not reused from the old pixel-rect tool, whose draft shape is incompatible). ----
-  const DRAFT_KEY = 'family-app.home-buttons-DRAFT';
+  // Absolute positions from the original cropped scene are incompatible with the
+  // responsive sign and new banner slots. Keep those drafts under their old key.
+  const DRAFT_KEY = 'family-app.home-buttons-responsive-v2-DRAFT';
   // The draft is stored split by device (computer/ipad), same as the defaults -- a single
   // shared draft meant tuning something on an emulated iPad silently overwrote the computer's
   // saved values (and vice versa) the next time either loaded, since there was nothing to tell
@@ -200,20 +171,179 @@
   function loadStyleDraft() { return getData(STYLE_DRAFT_KEY, null) || {}; }
   function saveStyleDraft(s) { setData(STYLE_DRAFT_KEY, s); }
   let styleState = { ...loadStyleDefaults(), ...loadStyleDraft() };
+  // The lowest setting tracks banner size. Keep explicit pixel widths from saved drafts.
+  function styleValue(c) {
+    const value = styleState[c.id];
+    if (c.type === 'checkbox') return value ? c.onValue : c.offValue;
+    if (c.type === 'range') return Number(value) < 0 ? '.85cqw' : value + c.unit;
+    return value;
+  }
   function applyStyles() {
     STYLE_CONTROLS.forEach((c) => {
-      const v = styleState[c.id];
-      root.setProperty(c.cssVar, c.type === 'checkbox' ? (v ? c.onValue : c.offValue) : c.type === 'range' ? v + (c.unit || '') : v);
+      root.setProperty(c.cssVar, styleValue(c));
     });
   }
 
   const root = document.documentElement.style;
+  const safe = document.getElementById('home-safe');
+  const canvas = document.getElementById('home-meadow');
+  const art = new Image();
+  const controls = {
+    banner: document.getElementById('home-profile-banner'),
+    dashboard: document.getElementById('all-kids-open'),
+    settings: document.getElementById('home-parent-settings'),
+    logo: home.querySelector('.home-logo'),
+  };
+  // Keep the sign and both controls in one 4:3 coordinate system.
+  function signGeometry(W,H,x,y,w,h){
+   // Stop the sign growing vertically on wide screens. Ease the bottom
+   // margin down from tablet to laptop while respecting the safe area.
+   const wide = Math.max(0, Math.min(1, (w / h - 1.5) / .25))
+   const width = Math.min(W, w / .91, h * (1.85 - .25 * wide))
+   const unit = width * .75
+   const end = Math.min(H - unit * (.045 - .025 * wide), y + h)
+   // The wood between the gold rails runs from y=696 to 864 in the 1670 x 942 scene.
+   return {width,unit,end,base:end-unit*.265,center:end-unit*(.955-780/942)}
+  }
+  // Interpolate between phone, tablet and desktop proportions.
+  function homePhotoScale(w,h){
+   const ratio=w/h
+   const stops=[[.60,.90],[.75,1],[4/3,1],[1194/834,.95],[16/9,.80],[844/390,.70],[2560/1080,.65]]
+   let scale=stops[0][1]
+   for(let i=1;i<stops.length;i++){
+    const [start,a]=stops[i-1], [end,b]=stops[i]
+    if(ratio<=start)break
+    scale=a+(b-a)*Math.min(1,(ratio-start)/(end-start))
+   }
+   // Short landscape phones may have a 16:9 usable area after safe insets.
+   if(ratio>1.5)scale=Math.min(scale,.70+.30*Math.max(0,Math.min(1,(h-430)/220)))
+   return scale
+  }
+  function layout(W,H,x=0,y=0,w=W,h=H,photoPct=36){
+   const boxes={},ratio=w/h,portrait=ratio<1.12,tall=ratio<.60
+   const mid=x+w/2,top=y+.02*h
+   const banner=Math.min(w*(portrait?.49:.29),h*.59)
+   boxes.banner=[x+.02*w,top,banner,banner/3]
+   const tool=Math.min(Math.max(46,w*(portrait?.135:.068)),h*.15,w*.19)
+   boxes.settings=[x+.99*w-tool,top,tool,tool*.8]
+   boxes.dashboard=[x+.98*w-2*tool,top,tool,tool*.8]
+   const {width,center,base}=signGeometry(W,H,x,y,w,h)
+   // Use the visible pill bodies in each 2172 x 724 sprite. The chores
+   // illustration extends above its pill, so the full image has a different center.
+   const pill=width*.375, pixel=pill/2172
+   const wood=width*(1486-184)/1670
+   const gap=(wood-(2088+2117)*pixel)/3
+   boxes.chores=[mid-wood/2+gap-28*pixel,center-392*pixel,pill,pill/3]
+   boxes.store=[mid+wood/2-gap-2139*pixel,center-372*pixel,pill,pill/3]
+   const cols=tall?2:portrait?3:6,rows=6/cols
+   const zoneBottom=base-.008*h
+   const zoneTop=portrait?y+h*(tall?.287:.32):y+h*.34
+   const tile=Math.min(w*.93/cols,(zoneBottom-zoneTop)/rows*1.105)
+   const step=Math.min(w*.94/cols,tile*1.23)
+   const dy=tile*.904
+   const first=zoneBottom-rows*dy
+   ;['games','coloring','reading','math','puzzles','music'].forEach((key,i)=>{
+    boxes[key]=[mid+(i%cols-(cols-1)/2)*step-tile/2,first+Math.floor(i/cols)*dy,tile,tile*1185/1327]
+   })
+   const logoTop=portrait?top+Math.max(banner/3,.8*tool)+h*.01:y+h*.05
+   const available=first-logoTop-h*.01
+   const reference=Math.min(available,h*(portrait?.24:.28),w*.365)
+   const sideRoom=portrait?w*.94:2*Math.min(mid-boxes.banner[0]-banner,boxes.dashboard[0]-mid)-.03*w
+   const logoHeight=Math.min(reference*homePhotoScale(w,h)*photoPct/36,available,sideRoom/1.04)
+   const photoTop=logoTop+Math.max(0,(reference-logoHeight)/2)
+   boxes.logo=[mid-logoHeight*.52,photoTop,logoHeight*1.04,logoHeight]
+   return boxes
+  }
+  // Crop the portrait scenery independently of the full-width wooden sign.
+  function scenery(W,H,x,y,w,h){
+   if(!art.naturalWidth||!W||!H)return
+   const {width,unit,base,end}=signGeometry(W,H,x,y,w,h)
+   const density=Math.min(devicePixelRatio||1,2,4096/Math.max(W,H))
+   canvas.width=Math.round(W*density);canvas.height=Math.round(H*density)
+   const ctx=canvas.getContext('2d')
+   if(!ctx)return
+   const mid=x+w/2
+   const xs=[0,.045,.955,1],ys=[0,.69,.955,1]
+   const dx=[0,mid-.455*width,mid+.455*width,W].map(n=>Math.round(n*density))
+   const dy=[0,base,end,H].map(n=>Math.round(n*density))
+   const sw=art.naturalWidth,sh=art.naturalHeight
+   const portrait=W<H
+   if(portrait){
+    const cw=canvas.width,ch=dy[1]
+    const scale=Math.max(cw/sw,ch/(sh*ys[1]))
+    const cropW=cw/scale,cropH=ch/scale
+    ctx.drawImage(art,(sw-cropW)/2,sh*ys[1]-cropH,cropW,cropH,0,0,cw,ch)
+    // Crossfade in the meadow just above the posts to hide the change of scale.
+    const blend=Math.round(unit*density*.075)
+    const fade=ctx.createLinearGradient(0,ch-blend,0,ch)
+    fade.addColorStop(0,'transparent')
+    fade.addColorStop(1,'black')
+    ctx.save()
+    ctx.globalCompositeOperation='destination-out'
+    ctx.fillStyle=fade
+    ctx.fillRect(0,ch-blend,cw,blend)
+    ctx.globalCompositeOperation='destination-over'
+    ctx.drawImage(art,0,sh*(ys[1]-.075),sw,sh*.075,0,ch-blend,cw,blend)
+    ctx.restore()
+   }
+   for(let r=portrait?1:0;r<3;r++)for(let c=0;c<3;c++){
+    ctx.drawImage(art,sw*xs[c],sh*ys[r],sw*(xs[c+1]-xs[c]),sh*(ys[r+1]-ys[r]),
+     dx[c],dy[r],dx[c+1]-dx[c],dy[r+1]-dy[r])
+   }
+  }
+
+  function place(el, left, top, width, height) {
+    Object.assign(el.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' });
+  }
+
+  // Apply the parent's saved nudges relative to each device's responsive layout.
+  function positionHome(redraw = false) {
+    const W = home.clientWidth, H = home.clientHeight;
+    if (!W || !H) return;
+    const { x, y, width, height } = safe.getBoundingClientRect();
+    if (!width || !height) return;
+    if (redraw) scenery(W, H, x, y, width, height);
+    const defaults = currentDefaults();
+    const photoPct = Number(controls.logo.dataset.photoPct) || 36;
+    const boxes = layout(W, H, x, y, width, height, photoPct);
+    for (const [id, rect] of Object.entries(boxes)) {
+      const el = controls[id] || grid.querySelector('[data-section="' + id + '"]');
+      if (!el) continue;
+      const key = ({ banner: 'profile-banner', dashboard: 'all-kids' })[id] || id;
+      let [left, top, w, h] = rect;
+      if (state[key]) {
+        const base = defaults[key], saved = state[key];
+        left += width * (saved.x - base.x) / 100;
+        top += height * (saved.y - base.y) / 100;
+        const ratio = saved.w / base.w;
+        w *= ratio;
+        h *= ratio;
+      }
+      place(el, left, top, w, h);
+      const speaker = grid.querySelector('[data-speak="' + id + '"]');
+      if (!speaker) continue;
+      const pill = id === 'chores' || id === 'store';
+      const size = Math.min(62, h * .56, Math.max(34, h * (pill ? .42 : .29)));
+      place(speaker, left + w * (pill ? .99 : .965) - size, top + h * .018, size, size);
+    }
+    fitBannerText(document.getElementById('home-profile-chip'), .5);
+  }
+  // The admin sliders and synced family settings both update this attribute.
+  new MutationObserver(() => positionHome()).observe(controls.logo, {
+    attributes: true, attributeFilter: ['data-photo-pct'],
+  });
+  art.onload = () => positionHome(true);
+  art.src = 'icons/home-background.png';
+  new ResizeObserver(() => positionHome(true)).observe(safe);
+
+
   function applyLayout() {
     BUTTONS.forEach(({ id }) => {
       fieldKeysFor(id).forEach((f) => {
         root.setProperty(cssVarName(id, f), state[id][f] + FIELD_UNIT[f]);
       });
     });
+    positionHome();
   }
   applyLayout();
   applyStyles();
@@ -472,7 +602,7 @@
       else input.value = styleState[c.id];
       if (c.type === 'range') {
         const out = document.getElementById(`${c.id}-val`);
-        if (out) out.textContent = styleState[c.id] + (c.unit || '');
+        if (out) out.textContent = Number(styleState[c.id]) < 0 ? 'Auto' : styleValue(c);
       }
     });
   }
@@ -482,6 +612,7 @@
     input.addEventListener(eventName, () => {
       styleState = { ...styleState, [c.id]: c.type === 'checkbox' ? input.checked : input.value };
       applyStyles();
+      positionHome();
       syncStyleControls();
       saveStyleDraft(styleState);
     });
@@ -525,8 +656,7 @@
       ).join('\n') +
       `\n\n  /* Profile banner look & feel -- shared, not device-specific */\n` +
       STYLE_CONTROLS.map((c) => {
-        const v = styleState[c.id];
-        const cssValue = c.type === 'checkbox' ? (v ? c.onValue : c.offValue) : c.type === 'range' ? v + (c.unit || '') : v;
+        const cssValue = styleValue(c);
         return `  ${c.cssVar}: ${cssValue};`;
       }).join('\n') +
       `\n}` +

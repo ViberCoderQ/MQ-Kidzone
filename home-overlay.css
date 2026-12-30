@@ -1,60 +1,37 @@
-/* Kid Zone home screen artwork overlay.
-   Background art: icons/home-background.png (computer, 1670x942) / icons/home-background-ipad.png
-   (iPad, below, 4:3) -- purely decorative scenery (no buttons baked into either). Every child
-   below is positioned as a % of .home-inner, not the viewport, and .home-inner is locked to
-   the background image's own native aspect ratio and grown (never shrunk) to fully COVER
-   #home-screen -- the mirror image of a letterbox: instead of empty bars on a ratio mismatch,
-   the whole locked box (art + buttons together, as one rigid unit) overflows #home-screen's
-   overflow:hidden edge and gets cropped there, the same way background-size:cover crops a
-   plain image. Because the crop always happens on the OUTSIDE of this locked box and buttons
-   are positioned relative to the box itself, a button's position relative to the art behind it
-   (e.g. the wooden chores sign) never changes on any screen size/ratio/monitor -- only how much
-   of the edges is cropped away changes. This file only repositions existing elements --
-   app.js/config.js still own every click handler and nav route. Loaded after style.css; only
-   applies under #home-screen. */
-#home-screen.kz-art-home {
-  overflow: hidden;
-  background: #54c7f3; /* fallback strip; .home-inner below always fully covers this box, so it
-                           should never actually be visible except for a flash before layout */
-}
-/* The "swap max-width/max-height for min-width/min-height" trick: the contain/letterbox version
-   of this box (still used for other screens) clamps width/height DOWN to whichever is smaller,
-   shrinking the box to fit entirely inside the viewport. This does the opposite -- clamps them
-   UP to whichever is bigger, growing the box until it fully covers the viewport, with the
-   overflow clipped by #home-screen's overflow:hidden above. */
+/* The meadow and the touch targets share the viewport. home-overlay.js
+   sizes the wooden sign separately from the sky and the activity rows. */
+#home-screen.kz-art-home { overflow: hidden; background: #54c7f3; isolation: isolate; }
 #home-screen.kz-art-home .home-inner {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: 100%; height: 100%; aspect-ratio: 1670 / 942;
-  min-width: calc(100vh * 1670 / 942); min-height: calc(100vw * 942 / 1670);
-  max-width: none; padding: 0; margin: 0;
-  background: url('icons/home-background.png?v=5') center / 100% 100% no-repeat;
+  position: absolute; inset: 0; padding: 0; margin: 0; max-width: none;
 }
-/* iPad only: a separate background image (already 4:3, so no internal crop at all -- only the
-   OUTER crop, if the real device isn't exactly 4:3, e.g. iPad Air/Pro 11) instead of the
-   computer's image, plus a 4:3 lock instead of the computer's 1670:942 one. Because this is a
-   different image with the banner in a different spot than the computer's, My Chores/Rewards
-   Store likely need re-tuning on an actual iPad with the Button Layout Tool -- the
-   html.is-ipad values further down were tuned against the old shared image, not this one. */
-html.is-ipad #home-screen.kz-art-home .home-inner {
-  aspect-ratio: 4 / 3;
-  min-width: calc(100vh * 4 / 3); min-height: calc(100vw * 3 / 4);
-  background: url('icons/home-background-ipad.png?v=1') center / 100% 100% no-repeat;
+#home-meadow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#home-safe {
+  position: absolute; pointer-events: none;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-
-/* Family photo stays visible in the open sky area above the buttons, instead of being
-   hidden. Width/max-height come from the "Home Screen Photo" card in Grown-ups settings
-   (js/app.js sets --home-photo-width / --home-photo-max-height) so size can be changed
-   from the iPad itself, without editing this file. No ceiling on the size: z-index puts it
-   behind #section-grid (below) and pointer-events:none means it can never intercept a tap,
-   so if it's sized big enough to reach the buttons, it just passes behind them instead of
-   covering/blocking them. Lives inside .home-inner (the locked/cropped art box, unlike the
-   settings gear below), since it's meant to sit in a specific part of the scene -- top is 5%
-   instead of a razor-thin 2% so it has real margin before a ratio mismatch's crop can reach it. */
 #home-screen.kz-art-home .home-logo {
-  display: block; position: absolute; z-index: 1; pointer-events: none;
-  left: 50%; top: 5%; transform: translateX(-50%);
-  width: var(--home-photo-width, 36%); height: auto; max-height: var(--home-photo-max-height, 28%);
+  display: block; position: absolute; z-index: 1; pointer-events: none; max-height: none;
   object-fit: contain; margin: 0; border-radius: 14px;
+}
+#home-screen.kz-art-home #section-grid .home-speaker {
+  position: absolute; z-index: 2; border-radius: 50%; padding: 0; pointer-events: auto;
+  background: transparent url('assets/chores/audio-button.png') center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px #05133d66);
+}
+#home-screen.kz-art-home #section-grid :is(.soon-badge,.tile-count) { display: none; }
+#home-screen.kz-art-home :is(#home-parent-settings,#all-kids-open) {
+  border-radius: 50%; background: transparent url('icons/home-buttons/settings.png') center / contain no-repeat;
+}
+#home-screen.kz-art-home #all-kids-open::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: url('icons/home-buttons/dashboard.png') center / contain no-repeat;
+  clip-path: ellipse(34% 33% at 49.6% 49.6%);
+}
+#home-screen.kz-art-home button {
+  touch-action: manipulation; user-select: none; transition: filter .14s, transform .14s;
+}
+@media (hover:hover) {
+  #home-screen.kz-art-home button:hover { filter: brightness(1.09); }
 }
 
 #home-screen.kz-art-home #section-grid {
@@ -64,9 +41,9 @@ html.is-ipad #home-screen.kz-art-home .home-inner {
 #home-screen.kz-art-home #section-grid > button[data-section] {
   position: absolute; box-sizing: border-box; display: block; padding: 0; margin: 0;
   border: 0; background: transparent; box-shadow: none; transform: none;
-  opacity: 1; pointer-events: auto; cursor: pointer; border-radius: 0;
+  opacity: 1; pointer-events: auto; cursor: pointer; border-radius: 24%;
   -webkit-tap-highlight-color: transparent;
-  background-size: 100% 100%; background-repeat: no-repeat; background-position: center;
+  background-size: contain; background-repeat: no-repeat; background-position: center;
   /* min-height:0 overrides .section-tile's base 170px floor (style.css) -- without this,
      shrinking a button's width below the point where its aspect-ratio-computed height hits
      170px just clamps height at that floor instead of shrinking further (width still visually
@@ -84,13 +61,6 @@ html.is-ipad #home-screen.kz-art-home .home-inner {
 #home-screen.kz-art-home #section-grid > button[data-section] > .section-tile-icon,
 #home-screen.kz-art-home #section-grid > button[data-section] > .section-tile-label {
   display: none !important;
-}
-#home-screen.kz-art-home #section-grid > button[data-section]:hover,
-#home-screen.kz-art-home #section-grid > button[data-section]:focus-visible {
-  /* background-color, not the `background` shorthand -- shorthand resets every background
-     sub-property including background-image back to none, which would wipe out the sprite
-     on hover/focus the moment this rule matched. */
-  outline: none; background-color: transparent;
 }
 
 /* Icon row: Games, Coloring, Reading, Math, Puzzles, Music -- six glossy button sprites, each
@@ -156,14 +126,10 @@ html.is-ipad #home-screen.kz-art-home .home-inner {
    PIN-gated openParentEntry(). */
 #home-screen.kz-art-home #home-parent-settings {
   position: absolute; z-index: 6; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent;
-  background-image: url('icons/home-buttons/settings.png'); background-size: 100% 100%;
+  background-image: url('icons/home-buttons/settings.png'); background-size: contain;
   background-repeat: no-repeat; background-position: center;
   aspect-ratio: 1402 / 1122;
   left: var(--kzb-settings-x, 92%); top: var(--kzb-settings-y, 2%); width: var(--kzb-settings-w, 6.8%);
-}
-#home-screen.kz-art-home #home-parent-settings:hover,
-#home-screen.kz-art-home #home-parent-settings:focus-visible {
-  outline: none; background-color: transparent;
 }
 
 /* iPad override for all nine buttons: the Home background is a completely different image on
@@ -228,18 +194,10 @@ html.is-ipad #home-screen.kz-art-home .profile-banner {
   position: absolute; border: 0; background: transparent; cursor: pointer; padding: 0; margin: 0;
   -webkit-tap-highlight-color: transparent; display: flex; align-items: center; justify-content: center;
 }
-#home-screen.kz-art-home .profile-banner-avatar:hover,
-#home-screen.kz-art-home .profile-banner-avatar:focus-visible,
-#home-screen.kz-art-home .profile-banner-name:hover,
-#home-screen.kz-art-home .profile-banner-name:focus-visible,
-#home-screen.kz-art-home .profile-banner-coin-btn:hover,
-#home-screen.kz-art-home .profile-banner-coin-btn:focus-visible {
-  outline: none; background-color: transparent;
-}
 
 #home-screen.kz-art-home .profile-banner-avatar {
   aspect-ratio: 1; border-radius: 50%; overflow: hidden; container-type: inline-size;
-  background: var(--avatar-color, var(--accent));
+  background: linear-gradient(#5edefd,#247bec);
   left: var(--kzb-profile-banner-avatar-x, 5.8471%); top: var(--kzb-profile-banner-avatar-y, 12.0166%);
   width: var(--kzb-profile-banner-avatar-w, 25.1842%);
 }
@@ -250,18 +208,14 @@ html.is-ipad #home-screen.kz-art-home .profile-banner-avatar {
 #home-screen.kz-art-home .profile-banner-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #home-screen.kz-art-home .profile-banner-avatar .profile-avatar-fallback {
   width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
-  color: #fff; font-weight: 800; font-size: 50cqw;
+  color: #fff; font: bold 55.6cqw/1 'Arial Rounded MT Bold', Arial, sans-serif;
+  paint-order: stroke fill; -webkit-text-stroke: 3.38cqw #020203;
 }
 
-/* Name button's own HEIGHT, fixed (not individually tunable, unlike x/y/width below) -- just
-   tall enough to comfortably cover the top pill regardless of where the text sits inside it
-   (flex centers it, so nudging x/y/size below never leaves it off-center in its own hit area).
-   Coin button's box is the full "coin badge + pill" target (regions.json's coinHit), entirely
-   fixed -- it's just a hit area, nothing visible of its own; #home-coin-count (the number) is
-   positioned INSIDE it below, as a % of THIS box, not of the whole banner, same reasoning as the
-   V1 banner this replaces. */
-#home-screen.kz-art-home .profile-banner-name { height: 27.3481%; }
-#home-screen.kz-art-home .profile-banner-coin-btn { left: 35.9116%; top: 53.8674%; width: 56.9982%; height: 32.3204%; }
+/* Center the text on the blue insets of the 2172 x 724 banner. The coin
+   hit area includes the gold coin, but the number sits to its right. */
+#home-screen.kz-art-home .profile-banner-name { height: 33%; }
+#home-screen.kz-art-home .profile-banner-coin-btn { left: 36%; top: 52.25%; width: 57%; height: 34%; }
 
 #home-screen.kz-art-home .profile-banner-name,
 #home-screen.kz-art-home .profile-banner-coins {
@@ -271,31 +225,40 @@ html.is-ipad #home-screen.kz-art-home .profile-banner-avatar {
      Tool's style controls write (js/home-overlay.js's STYLE_CONTROLS) -- one set for both, not
      per-element, since a grown-up tuning "how the banner looks" almost certainly wants the name
      and coin count to match. */
-  white-space: nowrap; overflow: hidden; text-align: center; line-height: 1; font-weight: 400;
+  white-space: nowrap; overflow: hidden; text-align: center; line-height: 1; font-weight: 700;
   color: var(--kzb-profile-text-color, #ffffff); paint-order: stroke fill;
-  -webkit-text-stroke: var(--kzb-profile-text-outline-w, 4px) var(--kzb-profile-text-outline-color, #020203);
+  -webkit-text-stroke: var(--kzb-profile-text-outline-w, .85cqw) var(--kzb-profile-text-outline-color, #020203);
   text-shadow: var(--kzb-profile-text-shadow, none);
 }
 #home-screen.kz-art-home .profile-banner-name {
-  left: var(--kzb-profile-banner-name-x, 39.2726%); top: var(--kzb-profile-banner-name-y, 17.9558%);
-  width: var(--kzb-profile-banner-name-w, 50.8%);
+  left: var(--kzb-profile-banner-name-x, 39.27%); top: var(--kzb-profile-banner-name-y, 14.5%);
+  width: var(--kzb-profile-banner-name-w, 51%);
   font-family: var(--kzb-profile-name-font, 'Lilita One'), sans-serif;
   font-size: calc(var(--kzb-profile-banner-name-size, 10) * 1cqw);
 }
 html.is-ipad #home-screen.kz-art-home .profile-banner-name {
-  left: var(--kzb-profile-banner-name-x-ipad, 39.2726%); top: var(--kzb-profile-banner-name-y-ipad, 17.9558%);
-  width: var(--kzb-profile-banner-name-w-ipad, 50.8%);
+  left: var(--kzb-profile-banner-name-x-ipad, 39.27%); top: var(--kzb-profile-banner-name-y-ipad, 14.5%);
+  width: var(--kzb-profile-banner-name-w-ipad, 51%);
   font-size: calc(var(--kzb-profile-banner-name-size-ipad, 10) * 1cqw);
 }
 #home-screen.kz-art-home .profile-banner-coins {
-  position: absolute; height: 55.5556%; display: flex; align-items: center; justify-content: center;
-  left: var(--kzb-profile-banner-coins-x, 35.2989%); top: var(--kzb-profile-banner-coins-y, 22.2%);
-  width: var(--kzb-profile-banner-coins-w, 51.9%);
+  position: absolute; height: 100%; display: flex; align-items: center; justify-content: center;
+  left: var(--kzb-profile-banner-coins-x, 34%); top: var(--kzb-profile-banner-coins-y, 0%);
+  width: var(--kzb-profile-banner-coins-w, 60%);
   font-family: var(--kzb-profile-coins-font, 'Lilita One'), sans-serif;
   font-size: calc(var(--kzb-profile-banner-coins-size, 7) * 1cqw);
 }
 html.is-ipad #home-screen.kz-art-home .profile-banner-coins {
-  left: var(--kzb-profile-banner-coins-x-ipad, 35.2989%); top: var(--kzb-profile-banner-coins-y-ipad, 22.2222%);
-  width: var(--kzb-profile-banner-coins-w-ipad, 57.1082%);
+  left: var(--kzb-profile-banner-coins-x-ipad, 34%); top: var(--kzb-profile-banner-coins-y-ipad, 0%);
+  width: var(--kzb-profile-banner-coins-w-ipad, 60%);
   font-size: calc(var(--kzb-profile-banner-coins-size-ipad, 7) * 1cqw);
+}
+
+#home-screen.kz-art-home #section-grid > button:active,
+#home-screen.kz-art-home :is(#home-parent-settings,#all-kids-open):active,
+#home-screen.kz-art-home .profile-banner button:active { transform: scale(.94); }
+#home-screen.kz-art-home #section-grid > button:focus-visible,
+#home-screen.kz-art-home :is(#home-parent-settings,#all-kids-open):focus-visible,
+#home-screen.kz-art-home .profile-banner button:focus-visible {
+  outline: 3px solid white; box-shadow: 0 0 0 5px #065ada;
 }

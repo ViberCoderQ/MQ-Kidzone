@@ -8,6 +8,7 @@
 // Log entry: { id, choreId, day ("2026-10-24"), status: 'waiting' | 'approved', name, picture,
 //              coins, doneAt, decidedAt?, paid? }
 // "Not yet" from a parent removes the entry, so the chore shows up on his list again.
+let choreWriteVersion = 0;
 let choreLogCache = new Map(); // kidId -> entries, newest first
 let requestsCache = new Map(); // kidId -> entries, newest first
 
@@ -31,6 +32,7 @@ function rowToRequestEntry(row) {
 // fire onChange more than once for what's really the same sign-in, and two overlapping calls
 // appending into the same already-reset cache would double up every entry.
 async function refreshRewardsData() {
+  const version = choreWriteVersion;
   const familyId = ParentAuth.getFamilyId();
   if (!familyId) { choreLogCache = new Map(); requestsCache = new Map(); return; }
   const [choreLogRes, requestsRes] = await Promise.all([
@@ -51,8 +53,9 @@ async function refreshRewardsData() {
     list.push(rowToRequestEntry(row));
     nextRequests.set(row.kid_id, list);
   });
-  choreLogCache = nextChoreLog;
-  requestsCache = nextRequests;
+  if (familyId !== ParentAuth.getFamilyId()) return;
+  if (!choreLogRes.error && version === choreWriteVersion) choreLogCache = nextChoreLog;
+  if (!requestsRes.error) requestsCache = nextRequests;
 }
 
 ParentAuth.onChange(() => { refreshRewardsData(); });
@@ -91,7 +94,17 @@ function choreEntryToday(profileId, choreId) {
 // background poll) refetching from Supabase. A poll that refetches between the local optimistic
 // update and the real write landing would see the OLD row and flip the UI back; awaiting here
 // closes that window instead of leaving it to chance.
+const pendingChoreWrites = new Set();
 async function markChoreDone(profileId, chore, day) {
+  const dayKey = day || localDayKey(new Date());
+  const key = JSON.stringify([ParentAuth.getFamilyId(), profileId, chore.id, dayKey]);
+  if (pendingChoreWrites.has(key)) return null;
+  pendingChoreWrites.add(key);
+  try { return await submitChore(profileId, chore, dayKey); }
+  finally { pendingChoreWrites.delete(key); }
+}
+
+async function submitChore(profileId, chore, day) {
   const dayKey = day || localDayKey(new Date());
   if (choreEntryForDay(profileId, chore.id, dayKey)) return null;
   const familyId = ParentAuth.getFamilyId();
@@ -105,17 +118,20 @@ async function markChoreDone(profileId, chore, day) {
     coins: chore.coins,
     doneAt: new Date().toISOString(),
   };
-  const list = choreLogCache.get(profileId) || [];
-  list.unshift(entry);
-  choreLogCache.set(profileId, list);
   if (familyId) {
     const { error } = await supabaseClient.from('chore_log').insert({
       id: entry.id, family_id: familyId, kid_id: profileId, chore_id: entry.choreId,
       day: entry.day, status: entry.status, name: entry.name, picture: entry.picture,
       coins: entry.coins, done_at: entry.doneAt,
     });
-    if (error) console.error('[Rewards] could not save chore completion:', error);
+    if (error) throw error;
+    if (familyId !== ParentAuth.getFamilyId()) return null;
   }
+  // A parent refresh can swap the cache while the insert is in flight.
+  const current = choreLogCache.get(profileId) || [];
+  if (!current.some(row => row.id === entry.id)) current.unshift(entry);
+  choreWriteVersion++;
+  choreLogCache.set(profileId, current);
   return entry;
 }
 
@@ -383,7 +399,8 @@ function categoryLockInfo(profileId, category) {
 // happened, rather than celebrating a purchase that was never actually recorded.
 async function requestPurchase(profileId, item, coinsPrice) {
   if (coinsPrice == null || spendableCoins(profileId) < coinsPrice
-    || boughtWithinLimit(profileId, item) || categoryWithinLimit(profileId, item.category)) return null;
+    || boughtWithinLimit(profileId, item) || categoryWithinLimit(profileId, item.category)
+    || (item.kids && item.kids.length && !item.kids.includes(profileId))) return null;
   const familyId = ParentAuth.getFamilyId();
   const req = {
     id: crypto.randomUUID(),

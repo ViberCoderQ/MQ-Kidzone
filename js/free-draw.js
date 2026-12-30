@@ -1,0 +1,133 @@
+﻿// Loaded on first use. The same-origin frame isolates the drawing engine's canvas,
+// gestures and styles. Only this parent owns profile, navigation, storage and coins.
+const FreeDraw = (() => {
+  const frame = document.getElementById('free-draw-frame');
+  let loading, opening = false, active = null;
+
+  function editor() {
+    if (!loading) {
+      loading = new Promise((resolve, reject) => {
+        const fail = () => {
+          loading = null;
+          reject(new Error('The drawing tools could not load.'));
+        };
+        frame.onerror = fail;
+        frame.onload = () => {
+          try {
+            const api = frame.contentWindow?.drawingEditor;
+            if (api) resolve(api);
+            else fail();
+          } catch { fail(); }
+        };
+        frame.src = 'assets/free-draw/index.html?v=2';
+      });
+    }
+    return loading;
+  }
+
+  async function drawingFor(piece, state) {
+    if (!piece) return state.draft;
+    if (piece.drawing) return structuredClone(piece.drawing);
+    // Previously saved Free Draw pictures contain only pixels. Retain them
+    // as a centered bottom layer underneath new, editable marks.
+    if (!piece.dataUrl.startsWith('data:image/')) throw new Error('Invalid drawing');
+    const image = new Image();
+    image.src = piece.dataUrl;
+    await image.decode();
+    const w = image.naturalWidth, h = image.naturalHeight;
+    return { w, h, ops: [{ kind: 'raster', src: piece.dataUrl, w, h }] };
+  }
+
+  async function pageImage(item) {
+    if (!item) return null;
+    const image = new Image();
+    image.src = item.src;
+    await image.decode();
+    return image;
+  }
+
+  async function open({ piece, asCopy, item, show, finish, reward, notify }) {
+    if (opening || active) return;
+    const profile = getActiveProfile();
+    if (!profile || (piece && piece.profileId !== profile.id)) return;
+    opening = true;
+    const previous = document.querySelector('.screen.active');
+    const current = () => profile.id === getActiveProfile()?.id;
+    const sourceId = piece && !asCopy ? piece.id : null;
+    try {
+      const [api, stored, image] = await Promise.all([editor(), loadDrawingState(profile.id), pageImage(item)]);
+      const { bookDrafts = {}, ...preferences } = stored.choices;
+      const state = { draft: item ? bookDrafts[item.id] ?? null : stored.draft };
+      function project(choices, draft) {
+        const pages = { ...bookDrafts };
+        if (item && !piece) {
+          if (draft?.ops.length) pages[item.id] = draft;
+          else delete pages[item.id];
+        }
+        return { profileId: profile.id, choices: { ...choices, bookDrafts: pages },
+          draft: item || piece ? stored.draft : draft };
+      }
+      const drawing = await drawingFor(piece, state);
+      if (!current() || !previous?.classList.contains('active')) return;
+      active = api;
+      show();
+      api.start({
+        choices: preferences, item, image: () => image, drawing, fromGallery: !!piece,
+        persist(choices, draft) {
+          // Gallery edits must never replace the child's unfinished blank-sheet project.
+          const next = project(choices, draft);
+          return storeDrawingState(profile.id, next.choices, next.draft);
+        },
+        async save(canvas, page, edits, choices) {
+          if (!current() || active !== api) throw new Error('Profile changed');
+          const saved = await saveDrawingProject(profile.id, sourceId, canvas, page,
+            project(choices, null));
+          if (current() && edits > 0) {
+            try { await reward(profile, saved, edits); }
+            catch (err) { console.error('[Free Draw] reward failed', err); }
+          }
+        },
+        finish(saved, library) {
+          active = null;
+          if (current()) finish(saved, library);
+        }
+      });
+    } catch (err) {
+      console.error('[Free Draw] opening failed', err);
+      if (active) { active = null; finish(false); }
+      notify(item ? 'Could not open this page. Please try again.' : 'Could not open Free Draw. Please try again.');
+    } finally { opening = false; }
+  }
+
+  function leave() {
+    active?.stop();
+    active = null;
+  }
+
+  function replay(picture, drawing, done) {
+    let cancel, stopped = false;
+    const canvas = document.createElement('canvas');
+    canvas.width = drawing.w;
+    canvas.height = drawing.h;
+    const item = drawing.book && findTemplate(drawing.book.id);
+    if (drawing.book && !item) { queueMicrotask(done); return () => {}; }
+    Promise.all([editor(), pageImage(item)]).then(([api, image]) => {
+      if (stopped) return;
+      picture.classList.add('playing');
+      picture.append(canvas);
+      cancel = api.replay(canvas, drawing, done, image);
+    }).catch(err => {
+      console.error('[Free Draw] replay failed', err);
+      if (!stopped) done();
+    });
+    return () => {
+      stopped = true;
+      cancel?.();
+      picture.classList.remove('playing');
+      canvas.remove();
+      canvas.width = canvas.height = 1;
+    };
+  }
+
+  return { open, leave, replay };
+})();

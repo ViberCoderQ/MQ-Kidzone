@@ -6,7 +6,8 @@
 //
 // Every function here is async (returns a Promise).
 const GALLERY_DB_NAME = 'family-app';
-const GALLERY_DB_VERSION = 1;
+const GALLERY_DB_VERSION = 2;
+const DRAWING_STATE = 'drawing-state';
 const ARTWORK_STORE = 'artworks';
 
 // Saved pictures keep every pixel of the canvas (lossless PNG, no shrinking). This is only a
@@ -19,14 +20,21 @@ function openGalleryDb() {
   if (galleryDbPromise) return galleryDbPromise;
   galleryDbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(GALLERY_DB_NAME, GALLERY_DB_VERSION);
+    req.onblocked = () => {
+      window.alert('Close other Kid Zone tabs so the Gallery can finish updating. Your saved pictures will stay here.');
+    };
     req.onupgradeneeded = () => {
       const db = req.result;
+      if (!db.objectStoreNames.contains(DRAWING_STATE)) db.createObjectStore(DRAWING_STATE, { keyPath: 'profileId' });
       if (!db.objectStoreNames.contains(ARTWORK_STORE)) {
         const store = db.createObjectStore(ARTWORK_STORE, { keyPath: 'id' });
         store.createIndex('profileId', 'profileId', { unique: false });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      req.result.onversionchange = () => { req.result.close(); galleryDbPromise = null; };
+      resolve(req.result);
+    };
     req.onerror = () => { galleryDbPromise = null; reject(req.error); };
   });
   return galleryDbPromise;
@@ -70,7 +78,8 @@ async function putArtwork(piece) {
 
 async function deleteGalleryForProfile(profileId) {
   const db = await openGalleryDb();
-  const tx = db.transaction(ARTWORK_STORE, 'readwrite');
+  const tx = db.transaction([ARTWORK_STORE, DRAWING_STATE], 'readwrite');
+  tx.objectStore(DRAWING_STATE).delete(profileId);
   const store = tx.objectStore(ARTWORK_STORE);
   const keys = await idbRequest(store.index('profileId').getAllKeys(profileId));
   keys.forEach((k) => store.delete(k));
@@ -87,7 +96,20 @@ function canvasToStoredDataUrl(canvas) {
   return out.toDataURL('image/png');
 }
 
-async function addArtworkToGallery(profileId, canvas, mode, templateId) {
+// A replay is optional. If space runs low, prioritize the lossless original.
+async function saveGalleryPiece(piece, replay) {
+  if (replay) piece.replay = replay;
+  try {
+    await putArtwork(piece);
+  } catch (error) {
+    if (!piece.replay) throw error;
+    delete piece.replay;
+    await putArtwork(piece);
+  }
+  return piece;
+}
+
+async function addArtworkToGallery(profileId, canvas, mode, templateId, replay) {
   const piece = {
     id: `a-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
     profileId,
@@ -99,19 +121,17 @@ async function addArtworkToGallery(profileId, canvas, mode, templateId) {
     templateId: templateId || null,
     createdAt: new Date().toISOString(),
   };
-  await putArtwork(piece);
-  return piece;
+  return saveGalleryPiece(piece, replay);
 }
 
 // Saving again after "Keep Coloring" on an existing piece updates it in place -- the kid asked
 // to continue THIS picture, not to end up with an old half-finished copy next to the newer one.
-async function updateArtworkInGallery(profileId, artworkId, canvas) {
+async function updateArtworkInGallery(profileId, artworkId, canvas, replay) {
   const piece = await getArtwork(artworkId);
   if (!piece || piece.profileId !== profileId) return null;
   piece.dataUrl = canvasToStoredDataUrl(canvas);
   piece.updatedAt = new Date().toISOString();
-  await putArtwork(piece);
-  return piece;
+  return saveGalleryPiece(piece, replay);
 }
 
 async function deleteArtworkFromGallery(profileId, artworkId) {
@@ -165,3 +185,42 @@ async function requestPersistentStorage() {
 const galleryReady = migrateLegacyGalleries().catch((err) => {
   console.error('[Gallery] moving old drawings into the new storage failed:', err);
 });
+
+// IndexedDB keeps large draft histories out of localStorage and off the drawing loop.
+async function loadDrawingState(profileId) {
+  const db = await openGalleryDb();
+  const state = await idbRequest(db.transaction(DRAWING_STATE).objectStore(DRAWING_STATE).get(profileId));
+  return state || { profileId, draft: null, choices: {} };
+}
+
+async function storeDrawingState(profileId, choices, draft) {
+  const db = await openGalleryDb();
+  const tx = db.transaction(DRAWING_STATE, 'readwrite');
+  tx.objectStore(DRAWING_STATE).put({ profileId, choices, draft });
+  await txDone(tx);
+}
+
+// Commit the editable document, lossless preview and draft together. A failed
+// transaction leaves the last working draft and original gallery record intact.
+async function saveDrawingProject(profileId, sourceId, canvas, drawing, state) {
+  const dataUrl = canvasToStoredDataUrl(canvas);
+  const db = await openGalleryDb();
+  const tx = db.transaction([ARTWORK_STORE, DRAWING_STATE], 'readwrite');
+  const store = tx.objectStore(ARTWORK_STORE);
+  const now = new Date().toISOString();
+  const piece = sourceId ? await idbRequest(store.get(sourceId)) : {
+    profileId, id: 'a-' + Date.now() + '-' + Math.floor(Math.random() * 1e6), createdAt: now
+  };
+  if (!piece || piece.profileId !== profileId || state.profileId !== profileId) throw new Error('Invalid gallery owner');
+  Object.assign(piece, { dataUrl, drawing, mode: drawing.book ? 'fill' : 'draw', templateId: drawing.book?.id || null, updatedAt: now });
+  delete piece.replay;
+  try {
+    store.put(piece);
+    tx.objectStore(DRAWING_STATE).put(state);
+  } catch (err) {
+    tx.abort();
+    throw err;
+  }
+  await txDone(tx);
+  return piece;
+}

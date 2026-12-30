@@ -83,7 +83,7 @@ function rowToStoreItem(row) {
     id: row.id, name: row.name, picture: row.picture,
     dollarPriceCents: row.dollar_price_cents == null ? null : row.dollar_price_cents,
     limit: row.item_limit || null, category: row.category || null,
-    url: row.product_url || null,
+    url: row.product_url || null, kids: row.kid_ids || [],
   };
 }
 
@@ -229,7 +229,7 @@ async function saveStoreItem(item, isNew) {
     family_id: familyId, name: item.name, picture: item.picture,
     dollar_price_cents: item.dollarPriceCents != null ? Math.round(item.dollarPriceCents) : null,
     item_limit: item.limit || null, category: item.category || null,
-    product_url: item.url || null,
+    product_url: item.url || null, kid_ids: item.kids || [],
   };
   if (isNew) {
     const { data, error } = await supabaseClient.from('store_items').insert(row).select('*').single();

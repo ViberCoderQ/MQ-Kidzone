@@ -26,6 +26,11 @@
   // ---- screen navigation ----
   const screens = Array.from(document.querySelectorAll('.screen'));
   function showScreen(id) {
+    if (id !== 'gallery-screen' && document.getElementById('gallery-screen').classList.contains('active')) {
+      galleryRequest++;
+      fridge.close();
+    }
+    if (id !== 'free-draw-screen' && document.getElementById('free-draw-screen').classList.contains('active')) FreeDraw.leave();
     screens.forEach((s) => s.classList.toggle('active', s.id === id));
   }
 
@@ -66,8 +71,7 @@
   celebrateOverlay.addEventListener('click', () => celebrateOverlay.classList.add('hidden'));
 
   // ---- Sign-in: type your name on the ABC keyboard ----
-  // Letters are in ABC order. Each letter says itself when tapped. With the spelling helper on,
-  // the next letter of a matching kid's name glows; when the whole name is typed he's signed in.
+  // Speak each letter and sign in on an unambiguous match.
   const abcKeyboard = document.getElementById('abc-keyboard');
   const signinName = document.getElementById('signin-name');
   const signinPrompt = document.getElementById('signin-prompt');
@@ -77,7 +81,14 @@
   let typedName = '';
   let signingIn = false;
 
-  signinPrompt.appendChild(Voice.button('Type your name'));
+  const promptVoice = Voice.button('Type your name');
+  promptVoice.tabIndex = 0;
+  promptVoice.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (!e.repeat) promptVoice.click();
+  });
+  signinPrompt.appendChild(promptVoice);
 
   const ABC_ROWS = ['ABCDEFG', 'HIJKLMN', 'OPQRSTU', 'VWXYZ'];
   ABC_ROWS.forEach((row, rowIndex) => {
@@ -116,6 +127,20 @@
     abcKeyboard.appendChild(rowEl);
   });
 
+  const profileScreen = document.getElementById('profile-screen');
+  const updateWoodland = mountWoodland(profileScreen);
+  document.addEventListener('keydown', (e) => {
+    if (!profileScreen.classList.contains('active') || abcKeyboard.classList.contains('hidden') ||
+        signingIn || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.repeat ||
+        document.querySelector('.overlay:not(.hidden), dialog[open]') ||
+        e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (/^[a-z]$/i.test(e.key)) typeLetter(e.key.toUpperCase());
+    else if (e.key === 'Backspace') document.getElementById('abc-back').click();
+    else if (e.key === 'Enter' && !e.target.closest?.('button, [role=button]')) tryGo(true);
+    else return;
+    e.preventDefault();
+  });
+
   function typeLetter(letter) {
     if (signingIn || typedName.length >= 14) return;
     // Every other letter just speaks the bare character and the voice reads its name correctly
@@ -133,9 +158,10 @@
   function renderSignin() {
     const profiles = loadProfiles();
     const firstRun = !hasParentPin();
+    updateWoodland(!firstRun && profiles.length > 0);
     document.getElementById('first-run').classList.toggle('hidden', !firstRun);
     profileEmptyHint.classList.toggle('hidden', profiles.length > 0 || firstRun);
-    abcKeyboard.classList.toggle('hidden', profiles.length === 0);
+    abcKeyboard.classList.toggle('hidden', firstRun || profiles.length === 0);
     signinName.classList.toggle('hidden', profiles.length === 0);
     signinPrompt.classList.toggle('hidden', profiles.length === 0);
 
@@ -294,7 +320,14 @@
       btn.dataset.accent = sec.accent;
       btn.dataset.section = sec.id;
       btn.innerHTML = `<span class="section-tile-icon">${sec.emoji}</span><span class="section-tile-label">${escapeHtml(sec.label)}</span>${sec.ready ? '' : '<span class="soon-badge">Soon</span>'}`;
-      btn.appendChild(Voice.button(sec.label, 'corner'));
+      // Keep audio and navigation as separate touch and keyboard targets.
+      const label = ({ chores: 'My Chores', store: 'Rewards Store' })[sec.id] || sec.label;
+      const speaker = document.createElement('button');
+      speaker.type = 'button';
+      speaker.className = 'home-speaker';
+      speaker.dataset.speak = sec.id;
+      speaker.setAttribute('aria-label', 'Listen to ' + label);
+      speaker.addEventListener('click', () => Voice.speak(label));
       if (sec.id === 'chores') {
         const left = KidRewards.choresLeftToday(getActiveProfile());
         if (left > 0) {
@@ -314,7 +347,7 @@
         }
       }
       btn.addEventListener('click', () => openSection(sec));
-      sectionGrid.appendChild(btn);
+      sectionGrid.append(btn, speaker);
     });
   }
 
@@ -453,22 +486,50 @@
 
   // ---- Coloring section menu ----
   document.getElementById('coloring-back-btn').addEventListener('click', () => enterHome());
-  document.querySelectorAll('#coloring-screen .menu-card').forEach((card) => {
-    card.appendChild(Voice.button(card.dataset.say, 'corner'));
+  document.querySelectorAll('#coloring-screen .art-sound').forEach((button) => {
+    button.addEventListener('click', () => Voice.speak(button.dataset.say));
   });
-  document.getElementById('nav-free-draw').addEventListener('click', () => openCanvas('draw'));
+  function openFreeDraw(piece = null, asCopy = false, item = null) {
+    FreeDraw.open({
+      piece, asCopy, item, notify: showToast,
+      show: () => {
+        const label = item ? 'Coloring Book - ' + item.name : 'Free Draw';
+        document.getElementById('free-draw-frame').title = label;
+        document.getElementById('free-draw-screen').setAttribute('aria-label', label);
+        showScreen('free-draw-screen');
+      },
+      reward: payColoringCoins,
+      finish(saved, library) {
+        if (library) return renderCategoryGrid();
+        if (item && !piece && !saved) return renderCategoryGrid(item.id);
+        if (saved || piece) {
+          if (saved && !piece) galleryKind = 'all';
+          showScreen('gallery-screen');
+          renderGalleryGrid();
+        } else showScreen('coloring-screen');
+      },
+    });
+  }
+  document.getElementById('nav-free-draw').addEventListener('click', () => openFreeDraw());
   document.getElementById('nav-coloring-book').addEventListener('click', () => {
     renderCategoryGrid();
-    showScreen('category-screen');
   });
   document.getElementById('nav-gallery').addEventListener('click', () => {
+    galleryKind = 'all';
     renderGalleryGrid();
     showScreen('gallery-screen');
   });
 
   // ---- Coloring Book: category picker (Mammals / Insects / Reptiles / ...) ----
-  const categoryGrid = document.getElementById('category-grid');
-  document.getElementById('category-back-btn').addEventListener('click', () => showScreen('coloring-screen'));
+  const bookBrowser = createBookBrowser(document.getElementById('category-screen'), item => openFreeDraw(null, false, item));
+  document.getElementById('art-back').addEventListener('click', () => {
+    if (!bookBrowser.back()) showScreen('coloring-screen');
+  });
+
+  function renderCategoryGrid(pageId) {
+    showScreen('category-screen');
+    bookBrowser.show(!pageId, pageId);
+  }
 
   function drawThumb(canvasEl, src) {
     const tctx = canvasEl.getContext('2d');
@@ -477,49 +538,6 @@
     RasterArt.load(src).then(({ img, bbox }) => {
       RasterArt.drawFitted(tctx, img, bbox, canvasEl.width, canvasEl.height, 0.1);
     }).catch((err) => console.error('[Thumb] failed to load', src, err));
-  }
-
-  function renderCategoryGrid() {
-    categoryGrid.innerHTML = '';
-    ANIMAL_CATEGORIES.forEach((cat) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'template-card';
-      btn.innerHTML = `<canvas class="template-thumb" width="160" height="160"></canvas><span class="template-name">${cat.emoji} ${cat.name}</span>`;
-      btn.appendChild(Voice.button(cat.name, 'corner'));
-      drawThumb(btn.querySelector('canvas'), findTemplate(cat.cover).src);
-      btn.addEventListener('click', () => {
-        renderTemplateGrid(cat.id);
-        showScreen('template-screen');
-      });
-      categoryGrid.appendChild(btn);
-    });
-  }
-
-  // ---- Template picker (one category's animals) ----
-  const templateGrid = document.getElementById('template-grid');
-  const templateScreenTitle = document.getElementById('template-screen-title');
-  let currentCategoryId = null;
-  document.getElementById('template-back-btn').addEventListener('click', () => {
-    renderCategoryGrid();
-    showScreen('category-screen');
-  });
-
-  function renderTemplateGrid(categoryId) {
-    currentCategoryId = categoryId;
-    const cat = findCategory(categoryId);
-    templateScreenTitle.textContent = cat ? cat.name : 'Pick a Picture';
-    templateGrid.innerHTML = '';
-    (cat ? cat.items : []).forEach((tpl) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'template-card';
-      btn.innerHTML = `<canvas class="template-thumb" width="160" height="160"></canvas><span class="template-name">${tpl.name}</span>`;
-      btn.appendChild(Voice.button(tpl.name, 'corner'));
-      drawThumb(btn.querySelector('canvas'), tpl.src);
-      btn.addEventListener('click', () => openCanvas('fill', tpl.id));
-      templateGrid.appendChild(btn);
-    });
   }
 
   // ---- Canvas screen (Free Draw + Coloring Book share this) ----
@@ -855,8 +873,7 @@
       renderGalleryGrid();
       showScreen('gallery-screen');
     } else if (currentCanvasMode === 'fill') {
-      renderTemplateGrid(currentCategoryId);
-      showScreen('template-screen');
+      renderCategoryGrid(currentTemplateId);
     } else {
       showScreen('coloring-screen');
     }
@@ -1821,17 +1838,19 @@
 
   async function saveKidArtwork(profile) {
     await galleryReady;
+    const replay = CanvasEngine.galleryReplay();
     let piece;
     if (editingArtworkId) {
       // Continuing a saved piece -- update it in place rather than leaving an older
       // half-finished copy sitting next to the newer save.
-      piece = await updateArtworkInGallery(profile.id, editingArtworkId, CanvasEngine.getCanvas());
+      piece = await updateArtworkInGallery(profile.id, editingArtworkId, CanvasEngine.getCanvas(), replay);
     } else {
       piece = await addArtworkToGallery(
         profile.id,
         CanvasEngine.getCanvas(),
         currentCanvasMode,
-        currentCanvasMode === 'fill' ? currentTemplateId : null
+        currentCanvasMode === 'fill' ? currentTemplateId : null,
+        replay
       );
       // Saving the same picture again keeps updating this one instead of making copies.
       editingArtworkId = piece.id;
@@ -1842,17 +1861,17 @@
 
   // Each picture pays once, after enough coloring (see minActions in js/config.js), up to the
   // daily limit. A picture that hit the limit can still pay on a later day when saved again.
-  async function payColoringCoins(profile, piece) {
+  async function payColoringCoins(profile, piece, edits = CanvasEngine.getEditCount()) {
     const rule = getCoinRules().sections.coloring;
     if (!rule || piece.coinsPaid) return;
-    if (CanvasEngine.getEditCount() < (rule.minActions || 0)) {
+    if (edits < (rule.minActions || 0)) {
       setTimeout(() => {
         Voice.speak('Saved! Color a little more to earn coins.');
         showToast('🖍️ Color a little more to earn coins!', 2200);
       }, 500);
       return;
     }
-    const name = currentCanvasMode === 'fill' ? ((findTemplate(currentTemplateId) || {}).name || 'Coloring page') : 'Free Draw picture';
+    const name = piece.mode === 'fill' ? ((findTemplate(piece.templateId) || {}).name || 'Coloring page') : 'Free Draw picture';
     const result = earnCoins(profile.id, 'coloring', { label: `Colored: ${name}`, emoji: '🖍️' });
     if (result.amount > 0) {
       piece.coinsPaid = true;
@@ -3438,70 +3457,52 @@
 
   // ---- Gallery ----
   const galleryGrid = document.getElementById('gallery-grid');
+  const galleryScreen = document.getElementById('gallery-screen');
   const galleryEmptyHint = document.getElementById('gallery-empty-hint');
-  document.getElementById('gallery-back-btn').addEventListener('click', () => showScreen('coloring-screen'));
-
-  async function renderGalleryGrid() {
-    const profile = getActiveProfile();
-    galleryGrid.innerHTML = '';
-    if (!profile) return;
-    await galleryReady;
-    let pieces = [];
-    try {
-      pieces = await loadGallery(profile.id);
-    } catch (err) {
-      console.error('[Gallery] load failed:', err);
-    }
-    galleryGrid.innerHTML = ''; // a second quick tap may have rendered meanwhile
-    galleryEmptyHint.classList.toggle('hidden', pieces.length > 0);
-    pieces.forEach((piece) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'gallery-item';
-      btn.innerHTML = `<img src="${piece.dataUrl}" alt="Saved artwork" />`;
-      btn.addEventListener('click', () => openArtworkView(piece.id));
-      galleryGrid.appendChild(btn);
+  let galleryKind = 'all', galleryRequest = 0;
+  const exitGallery = () => showScreen('coloring-screen');
+  const fridge = createFridge(galleryScreen, galleryGrid, { edit: openCanvasForEdit }, exitGallery);
+  document.getElementById('gallery-back-btn').addEventListener('click', () => {
+    if (!fridge.back()) exitGallery();
+  });
+  for (const filter of document.querySelectorAll('#gallery-filter button')) {
+    filter.addEventListener('click', () => {
+      galleryKind = filter.dataset.kind;
+      Voice.speak(filter.textContent);
+      fridge.filter(galleryKind);
     });
   }
 
-  const artworkViewImg = document.getElementById('artwork-view-img');
-  let openArtworkId = null;
-
-  async function openArtworkView(id) {
-    const piece = await getArtwork(id);
-    if (!piece) return;
-    openArtworkId = id;
-    artworkViewImg.src = piece.dataUrl;
-    showScreen('artwork-screen');
+  async function renderGalleryGrid() {
+    const request = ++galleryRequest, profile = getActiveProfile();
+    fridge.close();
+    galleryEmptyHint.textContent = 'Loading artwork...';
+    galleryEmptyHint.classList.remove('hidden');
+    if (!profile) return;
+    try {
+      await galleryReady;
+      const pieces = await loadGallery(profile.id);
+      if (request !== galleryRequest || getActiveProfile()?.id !== profile.id || !galleryScreen.classList.contains('active')) return;
+      galleryEmptyHint.textContent = 'No saved artwork here yet.';
+      fridge.open(profile.id, pieces, galleryKind);
+    } catch (err) {
+      if (request !== galleryRequest) return;
+      console.error('Gallery error', err);
+      galleryEmptyHint.textContent = 'Could not load artwork. Please try again.';
+      galleryEmptyHint.classList.remove('hidden');
+    }
   }
 
-  document.getElementById('artwork-back-btn').addEventListener('click', () => showScreen('gallery-screen'));
-
-  document.getElementById('artwork-delete-btn').addEventListener('click', async () => {
-    const profile = getActiveProfile();
-    if (!profile || !openArtworkId) return;
-    try {
-      await deleteArtworkFromGallery(profile.id, openArtworkId);
-    } catch (err) {
-      console.error('[Gallery] delete failed:', err);
+  function openCanvasForEdit(piece, asCopy = false) {
+    if (piece.drawing?.book) {
+      const item = findTemplate(piece.drawing.book.id);
+      if (item) return openFreeDraw(piece, asCopy, item);
     }
-    showScreen('gallery-screen');
-    renderGalleryGrid();
-  });
-
-  document.getElementById('artwork-edit-btn').addEventListener('click', async () => {
-    const profile = getActiveProfile();
-    if (!profile || !openArtworkId) return;
-    const piece = await getArtwork(openArtworkId);
-    if (!piece) return;
-    openCanvasForEdit(piece);
-  });
-
-  function openCanvasForEdit(piece) {
-    const mode = piece.mode === 'fill' ? 'fill' : 'draw';
+    if (!piece.templateId && piece.mode !== 'fill') return openFreeDraw(piece, asCopy);
+    const mode = piece.mode === 'fill' || piece.templateId ? 'fill' : 'draw';
     currentCanvasMode = mode;
     currentTemplateId = piece.templateId || null;
-    editingArtworkId = piece.id;
+    editingArtworkId = asCopy ? null : piece.id;
     openedFromGallery = true;
     // Same Neon Mode reset as openCanvas() -- a saved piece's background color isn't tracked, so
     // this always resumes as a normal white-background edit (see loadSavedArtwork's own comment).
@@ -4069,13 +4070,8 @@
   const homePhotoLivePct = document.getElementById('home-photo-live-pct');
 
   function applyHomePhotoSize(pct) {
-    document.documentElement.style.setProperty('--home-photo-width', pct + '%');
-    // No ceiling: max-height grows in lockstep with width so the photo keeps getting
-    // visibly bigger across the whole slider range. It's safe to let it grow past the
-    // button row because home-overlay.css puts it behind the buttons (z-index + pointer-
-    // events:none) -- it can overlap without ever covering or blocking a tap.
-    document.documentElement.style.setProperty('--home-photo-max-height', Math.round(pct * 0.78) + '%');
     homePhotoSizeInput.value = pct;
+    homeLogoImg.dataset.photoPct = homePhotoSizeInput.value;
     homePhotoSizeLiveInput.value = pct;
     homePhotoLivePct.textContent = pct + '%';
   }

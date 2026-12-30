@@ -1,0 +1,38 @@
+/* Reserve the sign-in layout while the ABC artwork loads, including before JS runs. */
+#profile-screen.woodland-loading{background:#52bafa}
+#profile-screen.woodland-loading .signin-inner{visibility:hidden}
+#profile-screen .wood-top{display:contents}
+#profile-screen:not(.woodland-ready) :is(.wide-meadow,.wood-art,.wood-surface){display:none}
+#profile-screen .install-hint{align-self:center;flex:none;margin:0 .5rem .5rem}
+#profile-screen.woodland-ready{
+  overflow:hidden;background:#52bafa;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+}
+#profile-screen.woodland-ready .wood-surface{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#profile-screen.woodland-ready #parent-entry-btn{opacity:1;bottom:auto;right:auto}
+#profile-screen.woodland-ready .abc-key.glow{animation:none}
+#hello-overlay{background:#09245077}
+#hello-overlay .hello-card{
+  max-width:90vw;padding:1em 1.4em;background:#073894;color:white;border:5px solid #ffc331;
+  border-radius:25px;box-shadow:0 8px 25px #092b6370;font:bold min(7vw,52px) Arial;animation:none
+}
+#hello-overlay .hello-text{font:inherit;color:inherit}
+#hello-overlay .hello-wave{display:none}
+#profile-screen.woodland-ready .signin-inner{position:relative;min-height:0;padding:0;display:block;max-width:none;margin:0}
+#profile-screen.woodland-ready .wide-meadow{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+#profile-screen.woodland-ready .wood-art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#profile-screen.woodland-ready .wood-top,#profile-screen.woodland-ready .abc-keyboard,#profile-screen.woodland-ready .abc-row{display:contents}
+#profile-screen.woodland-ready .app-title,#profile-screen.woodland-ready .signin-prompt-text{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#profile-screen.woodland-ready :is(.abc-key,.voice-btn,#parent-entry-btn){position:absolute;display:block;min-height:0;min-width:0;margin:0;padding:0;aspect-ratio:auto;cursor:pointer;border:0;background:none;box-shadow:none;font-size:0;color:transparent;border-radius:22%;touch-action:manipulation}
+#profile-screen.woodland-ready :is(.abc-key,.voice-btn,#parent-entry-btn):active{background:#ffffff52;transform:none;box-shadow:inset 0 4px 8px #75340470}
+#profile-screen.woodland-ready .abc-key.glow{outline:3px solid #ffef54;box-shadow:0 0 12px 4px orange}
+#profile-screen.woodland-ready .signin-name{position:absolute;display:flex;align-items:center;justify-content:center;flex-wrap:nowrap;gap:0;min-height:0;container-type:size;overflow:hidden;color:white}
+#profile-screen.woodland-ready .signin-letter{font:900 min(14cqw,85cqh)/1 'Arial Rounded MT Bold',Arial,sans-serif;color:white;background:none;box-shadow:none;width:auto;height:auto;letter-spacing:.025em}
+#profile-screen.woodland-ready .signin-name:has(:nth-child(8)) .signin-letter{font-size:min(7.7cqw,84cqh)}
+#profile-screen.woodland-ready .signin-name:has(:nth-child(12)) .signin-letter{font-size:min(6.7cqw,84cqh)}
+#profile-screen.woodland-ready .placeholder{display:none}
+#profile-screen.woodland-ready .signin-name:after{content:'';width:.8cqw;height:82%;background:white;animation:woodBlink 1s steps(2) infinite}
+#profile-screen.woodland-ready .shake{animation:woodShake .3s}
+@keyframes woodShake{25%,75%{translate:-5px}50%{translate:5px}}
+@keyframes woodBlink{50%{opacity:0}}
+@media(prefers-reduced-motion:reduce){#profile-screen.woodland-ready *{animation:none!important}}

@@ -1,0 +1,112 @@
+
+#chores-screen.live-chores{overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:#92d7fe url(assets/chores/background.png) center/cover no-repeat}
+#chores-screen.live-chores>:not(#live-board),#chores-screen:not(.live-chores) #live-board{display:none}
+#live-board{position:relative;flex:1;min-height:0;overflow:hidden;font:900 20px/1 "Arial Rounded MT Bold","Trebuchet MS",Arial,sans-serif;color:#09144d}
+#live-board *{box-sizing:border-box}
+#live-board button{border:0;margin:0;padding:0;min-width:0;min-height:0;background:transparent;box-shadow:none;cursor:pointer;color:inherit;font:inherit}
+#live-board button:focus-visible{outline:3px solid #0755ec;outline-offset:-3px}
+#live-board button:active{filter:brightness(1.12)}
+#board-scene{position:absolute;top:0;left:0;transform-origin:0 0;text-size-adjust:none;-webkit-text-size-adjust:none;background:url(assets/chores/board.png) center top/100% 540px no-repeat}
+#live-board .board-sign{position:absolute;top:0;left:calc(50% - 220px);width:425px;height:130px;pointer-events:none}
+.board-sign svg{width:100%;height:100%}
+#live-kz-chores-sign-name{font:900 71px 'Arial Rounded MT Bold','Arial Black',Arial,sans-serif;letter-spacing:-2px;fill:#09144d;stroke:#fff4c3;stroke-width:6;stroke-linejoin:round;paint-order:stroke fill}
+#live-board .board-photo{position:absolute;left:3%;top:38%;width:15%;aspect-ratio:1;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2px #803100,0 0 0 6px #ffdf32,0 0 0 8px #ff9500,0 2px 0 9px #732701}
+#live-board .board-photo>*{display:grid;place-items:center;object-fit:cover;border-radius:50%;width:100%;height:100%;font:bold 40px Arial;color:white;background:var(--avatar-color,#1275cc)}
+/* Keep a finger-sized target around the shared Reward Shop icon on narrow phones. */
+#live-board .board-home::after{content:"";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:max(100%,44px);height:max(100%,44px)}
+/* Replace the old painted circle and its shadow with the matching tree canopy. */
+.board-sky i:first-child::before{
+ content:"";display:block;width:108px;height:105px;
+ background:url(assets/chores/background.png) left top/720px 540px no-repeat;
+ -webkit-mask-image:radial-gradient(circle at 51px 51px,#000 42px,transparent 51px);
+ mask-image:radial-gradient(circle at 51px 51px,#000 42px,transparent 51px)
+}
+#live-board .board-coins{position:absolute;right:9px;top:16px;width:143px;height:59px}
+#live-board .board-coins span{position:absolute;right:7px;top:9px;width:77px;height:39px;border-radius:0 20px 20px 0;background:#fff5d4;display:grid;place-items:center;font:900 31px/1 "Arial Rounded MT Bold","Arial Black",Arial,sans-serif;color:#09144d}
+#live-board button.board-progress{position:absolute;left:11.944444%;width:76.111111%;top:122px;height:48px}
+#live-board button.board-progress{
+ border-radius:28.8px;padding:7.632px;cursor:pointer;
+ background:linear-gradient(#fff9c6,#ffca31 16%,#f88b04 52%,#ffd52e 86%,#a94200);
+ box-shadow:0 0 0 2.304px #662404,0 3.384px 1.872px #341100ad;
+}
+#live-board .board-progress:hover{filter:brightness(1.06)}
+.board-track,.board-fill{display:block;height:100%;border-radius:28.8px;overflow:hidden}
+.board-track{background:linear-gradient(#dfcda9,#fffcf0 40%,#fff6dc);box-shadow:0 0 0 2.232px #783203,inset 0 2.52px 3.456px #76441466}
+.board-fill{background:linear-gradient(#cbff65,#8def13 24%,#5ccd08 55%,#42ac06);box-shadow:inset 0 1.728px 1.296px #efffa5,inset 0 -2.016px 1.296px #278300}
+.board-count{position:absolute;inset:0;display:grid;place-items:center;font:900 22.68px/1 'Arial Rounded MT Bold','Arial Black',Arial,sans-serif;color:#081348;paint-order:stroke fill;-webkit-text-stroke:2.016px #fffef1;font-variant-numeric:tabular-nums}
+.board-scroll{position:absolute;left:5.55556%;width:88.88889%;top:176px;bottom:46px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y mandatory;touch-action:pan-y pinch-zoom;scrollbar-width:none;background:#68270a url(assets/chores/board-grain.png) center top/100% auto repeat-y;box-shadow:inset 0 0 12px #30100088}
+.board-scroll::-webkit-scrollbar{display:none}
+.board-scroll:focus-visible{outline:solid 2.52px white}
+.board-sheet{position:relative;overflow:clip}
+.board-stop{position:absolute;left:0;width:100%;height:1px;scroll-snap-align:start;pointer-events:none}
+.board-next.up{transform:rotate(180deg)}
+.board-sky{position:absolute;inset:0 0 auto;height:121px;display:grid;grid-template-columns:110px calc(50% - 330px) 410px calc(50% - 345px) 155px;pointer-events:none}
+.board-sky i{background-size:720px 540px;background-repeat:no-repeat}
+.board-sky i:nth-child(2){background-size:2400% 540px;background-position:15.94203% 0}
+.board-sky i:nth-child(3){background-position:-140px 0}
+.board-sky i:nth-child(4){background-size:4800% 540px;background-position:78.01418% 0}
+.board-sky i:nth-child(5){background-position:right top}
+.board-rails{position:absolute;inset:176px 0 46px;background-size:100% 169.81132%;background-position:center 79.27928%;pointer-events:none}
+.board-base{position:absolute;inset:auto 0 0;height:46px;background-size:100% 540px;background-position:center bottom;pointer-events:none}
+.board-sky i,.board-base,.board-rails{background-image:url(assets/chores/board.png)}
+#live-board .board-next{position:absolute;display:grid;place-content:center;bottom:20px;left:45.55556%;width:8.88889%;height:26px;color:#fff8bd;font:bold 28.8px/.5 Arial;padding-bottom:9.36px;text-shadow:0 1.584px #521804}
+#live-board .board-next.up{transform:rotate(180deg)}
+
+#live-board .board-coins.original-balance span{background:transparent;color:transparent;text-shadow:none}
+#live-board .board-photo{box-shadow:0 0 0 1.49px #803100,0 0 0 5.31px #ffdf32,0 0 0 7.22px #ff9500,0 1.36px 0 8.5px #732701}
+#live-board .board-photo .profile-avatar{background:linear-gradient(#50dbff,#0431a4);font:900 38.25px Arial;text-shadow:0 1.7px #052964}
+#live-board .board-next[hidden]{display:none}
+#live-board #chore-list{display:block;position:relative;overflow:clip;width:100%;max-width:none;margin:0;padding:0}
+#live-board .board-cell{
+ position:absolute;transform-origin:0 0;width:320px;height:106px;container-type:inline-size;
+ display:block;overflow:hidden;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;opacity:1;
+ background:none
+}
+/* Let the fixed grain show through the dark margins around each paper sprite. */
+#live-board .board-cell::before{
+ content:'';position:absolute;inset:0;pointer-events:none;
+ background:url(assets/chores/board.png) no-repeat;background-size:720px 540px;
+ background-position:inherit;clip-path:inset(2px 6px 2px 3px round 14px)
+}
+/* Keep the original art visible behind the accessible controls and labels. */
+#live-board .chore-card-text{display:contents}
+#live-board .board-cell>.pic,#live-board .chore-card-name,#live-board .chore-card-coins{
+ position:absolute;opacity:0;pointer-events:none;overflow:hidden
+}
+#live-board .board-cell .voice-btn{
+ position:absolute;inset:51px auto auto 126px;width:43px;height:44px;font-size:0;
+ color:transparent;border-radius:50%;background:transparent;box-shadow:none
+}
+#live-board .voice-btn>*{display:none}
+#live-board .chore-card-action{
+ position:absolute;left:var(--status-x);top:var(--status-y);transform:translate(-50%,-50%);
+ width:88px;height:88px;display:block
+}
+#live-board .chore-card-action>*{
+ display:block;width:100%;height:100%;padding:0;margin:0;border:0;box-shadow:none;border-radius:50%;
+ background:transparent;color:transparent;font-size:0;text-shadow:none
+}
+#live-board .replace-status .chore-card-action>*{
+ background-image:url(assets/chores/board.png);background-repeat:no-repeat;background-size:720px 540px;
+ background-position:-259.5px -184.5px;clip-path:circle(40.5px at center)
+}
+#live-board .replace-status .chore-state.waiting{background-position:-577.5px -184.5px}
+#live-board .replace-status .chore-state.approved{background-position:-259.5px -291.5px}
+#live-board .chore-card-action .done-btn:disabled{opacity:.7}
+#live-board .chore-card-action .done-btn:active{transform:none}
+/* Live edits cover only the corresponding areas inside the illustrated paper. */
+#live-board .custom-picture>.pic{
+ left:14px;top:7px;width:110px;height:91px;display:grid;place-items:center;
+ background:#fff0d0;border-radius:10px;opacity:1;object-fit:cover;font-size:72px;line-height:1
+}
+#live-board .custom-name .chore-card-name{
+ left:130px;top:9px;width:88px;height:49px;display:flex;align-items:center;opacity:1;
+ background:#fff0d0;font:900 20px/1 "Arial Rounded MT Bold","Arial Black",Arial,sans-serif;
+ color:#080f43;letter-spacing:-.6px;text-align:left;overflow-wrap:anywhere
+}
+#live-board .custom-price .chore-card-coins{
+ left:193px;top:59px;width:26px;height:29px;opacity:1;display:grid;place-items:center;
+ background:#fff0d0;color:#080f43;font:900 22px/1 "Arial Rounded MT Bold","Arial Black",Arial,sans-serif
+}
+#live-board .wide-price .chore-card-coins{font-size:14px;letter-spacing:-1px}
+#live-board #chore-empty{color:white;text-align:center;margin:2em auto}

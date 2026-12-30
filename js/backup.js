@@ -27,6 +27,8 @@ const Backup = (() => {
     const data = {};
     ourKeys().forEach((k) => { data[k] = localStorage.getItem(k); });
     const artworks = await allArtworks();
+    const db = await openGalleryDb();
+    const drawingStates = await idbRequest(db.transaction(DRAWING_STATE).objectStore(DRAWING_STATE).getAll());
     return {
       format: FORMAT,
       version: 1,
@@ -34,6 +36,7 @@ const Backup = (() => {
       kids: loadProfiles().map((p) => p.name),
       localStorage: data,
       artworks,
+      drawingStates,
     };
   }
 
@@ -99,7 +102,12 @@ const Backup = (() => {
   async function restore(backup) {
     // Drawings first: if this fails, nothing else has been touched yet.
     const db = await openGalleryDb();
-    const tx = db.transaction(ARTWORK_STORE, 'readwrite');
+    const tx = db.transaction([ARTWORK_STORE, DRAWING_STATE], 'readwrite');
+    const states = tx.objectStore(DRAWING_STATE);
+    states.clear();
+    if (Array.isArray(backup.drawingStates)) {
+      for (const state of backup.drawingStates) if (state?.profileId) states.put(state);
+    }
     const store = tx.objectStore(ARTWORK_STORE);
     store.clear();
     backup.artworks.forEach((a) => { if (a && a.id && a.dataUrl) store.put(a); });

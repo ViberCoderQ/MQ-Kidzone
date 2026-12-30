@@ -143,6 +143,7 @@ function deleteProfile(id) {
   deleteCoinsForProfile(id);
   deleteRewardsForProfile(id);
   localStorage.removeItem(`family-app.progress.${id}`);
+  localStorage.removeItem(`family-app.fridge.${id}`);
   deleteGalleryForProfile(id).catch((err) => console.error('[Profiles] could not delete gallery:', err));
   if (getActiveProfileId() === id) setActiveProfileId(null);
   supabaseClient.from('kids').delete().eq('id', id).then(({ error }) => {
