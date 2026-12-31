@@ -28,6 +28,7 @@ Object.assign(w, {
   },
   loadProfiles: () => profiles, hasParentPin: () => pin, nameLetters: name => name.toUpperCase(),
   setActiveProfileId: id => { selected = id; },
+  ParentAuth: { getFamilyId: () => null, notice: '' },
   setTimeout(fn, ms) { assert.equal(ms, 1300); finish = fn; },
   enterHome() { home = true; screen.classList.remove('active'); }
 });

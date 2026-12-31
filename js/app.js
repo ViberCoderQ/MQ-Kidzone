@@ -169,6 +169,9 @@
     const firstRun = !hasParentPin();
     updateWoodland(!firstRun && profiles.length > 0);
     document.getElementById('first-run').classList.toggle('hidden', !firstRun);
+    profileEmptyHint.textContent = ParentAuth.notice || (ParentAuth.getFamilyId()
+      ? 'No kids added yet. A grown-up can add one with the lock button.'
+      : 'Tap the lock to sign in to your Family Account.');
     profileEmptyHint.classList.toggle('hidden', profiles.length > 0 || firstRun);
     abcKeyboard.classList.toggle('hidden', firstRun || profiles.length === 0);
     signinName.classList.toggle('hidden', profiles.length === 0);
@@ -509,7 +512,8 @@
         showScreen('free-draw-screen');
       },
       reward: payColoringCoins,
-      finish(saved, library) {
+      finish(saved, library, signedOut) {
+        if (signedOut) return showProfileScreen();
         if (library) return renderCategoryGrid();
         if (item && !piece && !saved) return renderCategoryGrid(item.id);
         if (saved || piece) {
@@ -3487,6 +3491,11 @@
     if (!galleryVisible(detail.kid)) return;
     if (detail.changed) fridge.refreshPictures(detail.kid);
     if (!detail.pull && !detail.failed) return;
+    if (detail.reason === 'denied') {
+      gallerySyncStatus.textContent = 'Gallery access denied. Pictures kept on this device.';
+      galleryEmptyHint.textContent = 'A grown-up needs to check Gallery access.';
+      return;
+    }
     gallerySyncStatus.textContent = detail.failed ? 'On this device • Sync pending' : 'Synced';
     galleryEmptyHint.textContent = detail.failed ? 'No local pictures. Waiting for sync.' : 'No saved artwork here yet.';
   });
@@ -3503,6 +3512,7 @@
   }, exitGallery);
   let galleryFamily = ParentAuth.getFamilyId();
   ParentAuth.onChange(family => {
+    if (!family && galleryFamily && ParentAuth.notice) showToast(ParentAuth.notice, 6500);
     if (family !== galleryFamily && galleryScreen.classList.contains('active')) showProfileScreen();
     galleryFamily = family;
   });

@@ -4059,7 +4059,7 @@ function createFreeDraw(){
   }
   if(template?.naturalWidth)bookLayer(c,d,template)
   else if(template){if(c===ctx)note('Could not load this page');return}
-  // The visible canvas uses desynchronized drawing for live brush strokes.
+  // Fill reads the visible canvas directly and also runs on restored layers.
   // Composite restored layers offscreen so intermediate marks never flash.
   let target=c
   if(c===ctx&&ops.length){
@@ -4231,7 +4231,7 @@ function createFreeDraw(){
   });close();playing++;gesture=selection=null;redo=[]
   design=null;tool='pen';if(effect)instrument='Crayons';effect='';mirror='Off';ink=data.ink||colors[14]
 
-  pad.width=doc.w;pad.height=doc.h;ctx=pad.getContext('2d',{desynchronized:true})
+  pad.width=doc.w;pad.height=doc.h;ctx=pad.getContext('2d',{willReadFrequently:true})
   const initial=doc.w+'/'+doc.h
   fitPaper();if(initial===doc.w+'/'+doc.h)render()
   paintTray();active()
@@ -4862,8 +4862,15 @@ function createFreeDraw(){
  function endDrag(e){
   if(!touches.delete(e.pointerId))return
   if(touches.size)return resetDrag('move')
-  if(initial!==selected)revise({})
-  else{drag=initial=under=above=null}
+  // A drag only ever changes this item's own position/size/angle, never
+  // stacking order or identity -- previewItem() already painted the correct
+  // final frame on every pointermove. Reuse those pixels instead of a full
+  // render(), whose cost grows with everything else already on the page.
+  if(initial!==selected){
+   commit(selected,false)
+   if(under)previewItem();else render()
+   selectItem(selected)
+  }else{drag=initial=under=above=null}
  }
  for(const corner of [...cornerNames,'turn','n','e','s','w']){
   const h=make(corner==='turn'?'\u21bb':'',()=>{},frame,corner)

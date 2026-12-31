@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const cloud = new Map();
-let offline = false, lostReply = false, afterRead;
+let offline = false, lostReply = false, afterRead, rejected, verification;
 function table(name) {
   assert.equal(name, 'kid_saves');
   const where = {};
@@ -20,6 +20,7 @@ function table(name) {
     then(ok,fail) { return execute(false).then(ok,fail); }
   };
   async function execute(single) {
+    if(rejected) { const result=rejected; rejected=null; return result; }
     if(offline)throw Error('offline');
     assert.equal((action==='insert'?body:where).kind,'artwork');
     const rows=action==='insert'?[]:[...cloud.values()].filter(r=>Object.entries(where).every(([k,v])=>r[k]===v));
@@ -57,7 +58,7 @@ function device(){
   }};
   const context={
     db,structuredClone,crypto:globalThis.crypto,console:{warn(){},error:console.error},localStorage:{length:0},
-    ParentAuth:{getFamilyId:()=>family.id},loadProfiles:()=>[{id:'child'}],kidsReady:new Promise(()=>{}),
+    ParentAuth:{getFamilyId:()=>family.id,verifySession:async()=>verification},loadProfiles:()=>[{id:'child'}],kidsReady:new Promise(()=>{}),
     navigator:{onLine:true},document:{addEventListener(){}},window:{addEventListener(k,fn){listeners[k]=fn},dispatchEvent(){}},
     CustomEvent:class {},supabaseClient:{from:table},
     setTimeout(fn,ms){if(ms<100)return setImmediate(fn);timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);}
@@ -141,5 +142,17 @@ async function edit(device,source,name){
  afterRead=()=>{c.family.id=null};
  assert((await c.sync(kid)).failed);
  assert.equal(c.records.size,0);
+ const d=device();
+ d.records.set('pending',{...legacy,id:'pending',_pending:true});
+ verification='denied';
+ rejected={status:403,error:{code:'42501'}};
+ assert.equal((await d.sync(kid,false)).reason,'denied');
+ assert((await d.get('pending'))._pending);
+ assert(!cloud.has('child/pending'));
+ verification='retry';
+ rejected={status:401,error:{message:'Unauthorized'}};
+ assert.equal((await d.sync(kid)).failed,false);
+ assert(!(await d.get('pending'))._pending);
+ assert(cloud.has('child/pending'));
  console.log('Two-device migration, edit, offline retry, concurrent edits, lost reply, delete and family isolation passed.');
 })().catch(err=>{console.error(err);process.exitCode=1});

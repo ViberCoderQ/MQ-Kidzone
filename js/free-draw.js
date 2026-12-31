@@ -26,7 +26,7 @@ const FreeDraw = (() => {
             else fail();
           } catch { fail(); }
         };
-        frame.src = 'assets/free-draw/index.html?v=26';
+        frame.src = 'assets/free-draw/index.html?v=28';
       });
     }
     return loading;
@@ -100,7 +100,11 @@ const FreeDraw = (() => {
         voice: label => Voice.button(label),
         preferences: choices => setData(prefsKey, choices),
         async save(canvas, page, edits, choices) {
-          if (!current() || active !== api) throw new Error('Profile changed');
+          // When auth expires mid-stroke, retain the picture under the original
+          // child only. Never grant rewards or upload under a different login.
+          const disconnected = typeof ParentAuth !== 'undefined' && !ParentAuth.getFamilyId() &&
+            ParentAuth.notice && getActiveProfileId() === profile.id;
+          if ((!current() && !disconnected) || active !== api) throw new Error('Profile changed');
           const saved = await saveDrawingProject(profile.id, sourceId, canvas, page,
             project(choices, page), sourceId ? piece : null);
           setData(prefsKey, choices);
@@ -112,6 +116,7 @@ const FreeDraw = (() => {
         finish(saved, library) {
           active = null;
           if (current()) finish(saved, library);
+          else if (typeof ParentAuth !== 'undefined' && !ParentAuth.getFamilyId()) finish(false, false, true);
         }
       });
       if (stored.unavailable) notify('Local drafts could not load. If saving fails, use Download Picture.');

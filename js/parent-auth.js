@@ -11,6 +11,20 @@ const ParentAuth = (() => {
 
   let currentFamily = null; // { id, name } once signed in, else null
   let settled = false;
+  let generation = 0, owner = null, pendingUser = null, retry, attempts = 0;
+  let signingOut = false, notice = '', checking;
+  const marker = 'family-app.signed-in-before';
+  function remember(value) {
+    try {
+      if (value) localStorage.setItem(marker, '1');
+      else localStorage.removeItem(marker);
+    } catch { /* A storage failure must not block sign-in. */ }
+  }
+  function expectedSession() {
+    try { return !!(localStorage.getItem(marker) || localStorage.getItem('family-app.supabase-auth')); }
+    catch { return false; }
+  }
+  let expected = expectedSession();
   let readyResolve;
   const readyPromise = new Promise((r) => { readyResolve = r; });
   const changeListeners = []; // called with the family id (or null) whenever sign-in state settles
@@ -58,6 +72,8 @@ const ParentAuth = (() => {
 
   function renderSignedIn(user, family) {
     currentFamily = family;
+    notice = '';
+    $('family-password').value = '';
     showError('');
     $('family-account-signed-out').classList.add('hidden');
     $('family-account-signed-in').classList.remove('hidden');
@@ -70,9 +86,12 @@ const ParentAuth = (() => {
   // signUp()), so two calls can land here for the same brand-new user at once; if the insert
   // loses that race (23505 = unique_violation on owner_id), just re-select instead of failing.
   async function ensureFamilyRow(user) {
-    const { data: existing, error: selErr } = await supabaseClient
+    const { data: existing, error: selErr, status } = await supabaseClient
       .from('families').select('id, name').eq('owner_id', user.id).maybeSingle();
-    if (selErr) throw selErr;
+    if (selErr) {
+      if (status === 401) throw Object.assign(new Error('Family session rejected'), { status });
+      throw selErr;
+    }
     if (existing) return existing;
     const { data: created, error: insErr } = await supabaseClient
       .from('families').insert({ owner_id: user.id }).select('id, name').single();
@@ -86,19 +105,91 @@ const ParentAuth = (() => {
     throw insErr;
   }
 
-  async function handleSignedIn(user) {
+  function signedOut(expired) {
+    if (expired) remember(true);
+    generation++;
+    clearTimeout(retry);
+    pendingUser = owner = null;
+    attempts = 0;
+    notice = expired ? 'Family sign-in needed. Tap the lock and sign in again to resume sync.' : '';
+    showError(expired ? 'Sign in again with the same family account to resume syncing saved pictures.' : '');
+    $('family-password').value = '';
+    renderSignedOut();
+  }
+
+  function connect(user) {
+    if (owner === user.id || pendingUser === user.id) return;
+    if (owner && owner !== user.id) signedOut(false);
+    expected = true;
+    remember(true);
+    pendingUser = user.id;
+    clearTimeout(retry);
+    const id = ++generation;
+    // Leave the SDK auth callback before starting another Supabase request.
+    setTimeout(async () => {
+      if (id !== generation) return;
+      try {
+        const family = await ensureFamilyRow(user);
+        if (id !== generation) return;
+        pendingUser = null;
+        owner = user.id;
+        attempts = 0;
+        renderSignedIn(user, family);
+      } catch (err) {
+        if (id !== generation) return;
+        pendingUser = null;
+        if (err.status === 401 || ['PGRST301','PGRST303'].includes(err.code)) {
+          if (attempts++ === 0) {
+            try {
+              const { data, error } = await supabaseClient.auth.refreshSession();
+              if (id !== generation) return;
+              if (data?.session?.user) return connect(data.session.user);
+              if (!error || [400,401,403].includes(error.status)) return signedOut(true);
+            } catch { /* Follow the connection retry path below. */ }
+            if (id !== generation) return;
+          } else return signedOut(true);
+        }
+        notice = 'Could not load family profiles. Check your connection.';
+        showError(notice);
+        renderSignedOut();
+        if (attempts < 5) retry = setTimeout(restore, 2000 * ++attempts);
+      }
+    }, 0);
+  }
+
+  async function restore() {
+    if (document.hidden || navigator.onLine === false || signingOut || pendingUser || owner || !expected) return;
+    const id = generation;
     try {
-      const family = await ensureFamilyRow(user);
-      renderSignedIn(user, family);
-    } catch (err) {
-      console.error('[ParentAuth] could not load/create family row:', err);
-      showError("Signed in, but couldn't set up the family account. Check your connection and try again.");
-      // Still notify/resolve `ready` even though we don't have a family -- otherwise anything
-      // waiting on ParentAuth.ready (e.g. profiles.js loading kids) would hang forever on a
-      // transient network error instead of just proceeding with "no family yet."
-      currentFamily = null;
-      notifyChange();
-    }
+      const { data, error } = await supabaseClient.auth.getSession();
+      if (id !== generation) return;
+      if (data?.session?.user) connect(data.session.user);
+      else if (error && [400,401,403].includes(error.status)) signedOut(true);
+    } catch { /* Retry on the next reconnect. */ }
+  }
+
+  // A denied table request alone doesn't prove that the login expired.
+  // Verify the current user once for all simultaneous Gallery failures.
+  async function verifySession(family) {
+    if (!family || family !== getFamilyId()) return 'expired';
+    if (checking?.id === generation) return checking.promise;
+    const id = generation;
+    const promise = (async () => {
+      const { data, error } = await supabaseClient.auth.getUser();
+      if (id !== generation) return 'expired';
+      if (data?.user?.id === owner) return 'denied';
+      if (error && ![401,403].includes(error.status) && error.name !== 'AuthSessionMissingError') return 'offline';
+      const refreshed = await supabaseClient.auth.refreshSession();
+      if (id !== generation) return 'expired';
+      if (refreshed.data?.session?.user?.id === owner) return 'retry';
+      if (refreshed.error && ![400,401,403].includes(refreshed.error.status) &&
+          refreshed.error.name !== 'AuthSessionMissingError') return 'offline';
+      signedOut(true);
+      return 'expired';
+    })().catch(() => 'offline');
+    checking = { id, promise };
+    try { return await promise; }
+    finally { if (checking?.promise === promise) checking = null; }
   }
 
   async function signUp() {
@@ -128,8 +219,18 @@ const ParentAuth = (() => {
   }
 
   async function signOut() {
-    await supabaseClient.auth.signOut();
-    renderSignedOut();
+    if (signingOut) return;
+    signingOut = true;
+    const id = generation;
+    try {
+      const { error } = await supabaseClient.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      expected = false;
+      remember(false);
+      if (id === generation) signedOut(false);
+    } catch {
+      showError('Could not sign out on this device. Check your connection and try again.');
+    } finally { signingOut = false; }
   }
 
   async function init() {
@@ -137,17 +238,18 @@ const ParentAuth = (() => {
     $('family-signin-btn').addEventListener('click', signIn);
     $('family-signout-btn').addEventListener('click', signOut);
 
-    const { data: { session } } = await supabaseClient.auth.getSession();
-    if (session && session.user) await handleSignedIn(session.user);
-    else renderSignedOut();
-
-    supabaseClient.auth.onAuthStateChange((_event, session) => {
-      if (session && session.user) handleSignedIn(session.user);
-      else renderSignedOut();
+    window.addEventListener('online', restore);
+    document.addEventListener('visibilitychange', restore);
+    supabaseClient.auth.onAuthStateChange((event, session) => {
+      if (session?.user) connect(session.user);
+      else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
+        if (signingOut) { expected = false; remember(false); }
+        signedOut(expected);
+      }
     });
   }
 
-  return { init, getFamilyId, getCurrentFamily, onChange, get ready() { return readyPromise; } };
+  return { init, verifySession, get notice() { return notice; }, getFamilyId, getCurrentFamily, onChange, get ready() { return readyPromise; } };
 })();
 
 ParentAuth.init();

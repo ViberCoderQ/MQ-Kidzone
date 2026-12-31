@@ -82,13 +82,19 @@ const GallerySync = (() => {
     return applied;
   }
 
+  const denied = err => err?.status === 401 || ['42501','PGRST301','PGRST303'].includes(err?.code);
+  function requestError(error, status) {
+    if (status === 401) return Object.assign(new Error('Gallery authorization failed'), { status, code: error.code });
+    return error;
+  }
+
   async function manifest(family, kid) {
     const rows = new Map();
     for (let offset = 0; ; offset += 100) {
       check(family, kid);
-      const { data, error } = await scope(table().select('record_key,revision'), kid)
+      const { data, error, status } = await scope(table().select('record_key,revision'), kid)
         .order('record_key').range(offset, offset + 99);
-      if (error) throw error;
+      if (error) throw requestError(error, status);
       for (const r of data) rows.set(r.record_key, r.revision);
       if (data.length < 100) return rows;
     }
@@ -109,8 +115,8 @@ const GallerySync = (() => {
       const query = local._rev
         ? key(table().update({ payload: body }), kid, id).eq('revision', local._rev)
         : table().insert({ kid_id: kid, kind: 'artwork', record_key: id, payload: body });
-      const { data, error } = await query.select('revision');
-      if (error && error.code !== '23505') throw error;
+      const { data, error, status } = await query.select('revision');
+      if (error && error.code !== '23505') throw requestError(error, status);
       if (!error && data?.length) {
         const saved = { ...local, _edit: body._edit, _rev: data[0].revision, _pending: false };
         if (!await accept(family, kid, local, saved)) schedule(kid, id);
@@ -119,8 +125,8 @@ const GallerySync = (() => {
     }
 
     check(family, kid);
-    const { data, error } = await key(table().select('revision,payload'), kid, id).maybeSingle();
-    if (error) throw error;
+    const { data, error, status } = await key(table().select('revision,payload'), kid, id).maybeSingle();
+    if (error) throw requestError(error, status);
     if (!data) throw new Error('Artwork changed during sync');
     const remote = decode(kid, id, data);
     let copy;
@@ -158,9 +164,10 @@ const GallerySync = (() => {
       try {
         if (await reconcile(family, kid, id, remote.get(id), !pull)) changed = true;
       } catch (err) {
+        if (denied(err)) throw err;
         failed = true;
         console.warn('[Gallery] artwork sync deferred', err?.code || err?.name);
-        if (!err?.code || ['PGRST205','42501','PGRST301'].includes(err.code)) break;
+        if (!err?.code || err.code === 'PGRST205') break;
       }
       await sleep(12);
     }
@@ -171,7 +178,17 @@ const GallerySync = (() => {
     const family = ParentAuth.getFamilyId();
     if (!member(family, kid)) return Promise.resolve({ failed: true });
     const before = jobs.get(kid) || Promise.resolve();
-    const job = before.then(() => run(family, kid, pull, only)).catch(err => {
+    const job = before.then(async () => {
+      try { return await run(family, kid, pull, only); }
+      catch (err) {
+        if (!denied(err) || !member(family, kid)) throw err;
+        const reason = await ParentAuth.verifySession(family);
+        if (reason !== 'retry') return { failed: true, reason };
+        check(family, kid);
+        // Read revisions again in case an earlier write already reached the server.
+        return run(family, kid, true, null);
+      }
+    }).catch(err => {
       console.warn('[Gallery] using local pictures', err?.code || err?.name);
       return { failed: true };
     }).then(result => {

@@ -29,6 +29,8 @@ const app = vm.runInNewContext(read('gallery') + `
 
 ` + read('free-draw') + '\nFreeDraw', {
   Image: class { async decode() {} },
+  ParentAuth: { getFamilyId: () => profile ? 'family' : null, notice: 'Sign in' },
+  getActiveProfileId: () => 'sam',
   document, console, structuredClone, db, setTimeout, clearTimeout, getData: () => ({}), setData() {}, localStorage: { length: 0 }, getActiveProfile: () => profile
 });
 const canvas = { width: 800, height: 400, toDataURL: () => 'data:image/png;base64,AA==' };
@@ -115,5 +117,14 @@ const options = {
   assert.equal(replayed, draft);
   cancel();
   assert.equal(replayed, null);
+  let disconnected;
+  await app.open({ ...options, finish: (_, __, expired) => { disconnected = expired; } });
+  profile = null;
+  const paid = credits.length;
+  await session.save(canvas, draft, 1, {});
+  session.finish(true);
+  assert(disconnected);
+  assert.equal(credits.length, paid);
+  assert([...records.values()].some(p => p.profileId === 'sam' && p._pending));
   console.log('Free Draw and per-page Coloring Book drafts, profile isolation, copy, edit, coin eligibility and replay cancellation passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

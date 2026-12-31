@@ -61,12 +61,17 @@ function patchToRow(patch) {
   return row;
 }
 
-async function refreshKidsCache() {
+async function refreshKidsCache(canRefresh = true) {
   const familyId = ParentAuth.getFamilyId();
   if (!familyId) { kidsCache = []; return true; }
-  const { data, error } = await supabaseClient
+  const { data, error, status } = await supabaseClient
     .from('kids').select('*').eq('family_id', familyId).order('created_at');
   if (familyId !== ParentAuth.getFamilyId()) return true;
+  if (error && canRefresh && (status === 401 || ['42501','PGRST301','PGRST303'].includes(error.code))) {
+    const reason = await ParentAuth.verifySession(familyId);
+    if (familyId !== ParentAuth.getFamilyId()) return true;
+    if (reason === 'retry') return refreshKidsCache(false);
+  }
   if (error) { console.error('[Profiles] could not load kids from Supabase:', error); return false; }
   kidsCache = (data || []).map(rowToProfile);
   if (typeof GallerySync !== 'undefined') GallerySync.resume();

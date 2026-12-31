@@ -9,7 +9,8 @@ async function check(late, signedIn) {
   let change;
   const context = vm.createContext({
     console, clearTimeout, setTimeout,
-    document: { getElementById: () => ({
+    window: { addEventListener() {} },
+    document: { addEventListener() {}, getElementById: () => ({
       addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} }
     }) },
     supabaseClient: {
@@ -26,7 +27,7 @@ async function check(late, signedIn) {
   });
   const run = code => vm.runInContext(code, context);
   const load = file => run(fs.readFileSync(path.join(app, 'js', file), 'utf8'));
-  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
   load('parent-auth.js');
   if (late) await settle();
   load('profiles.js');
