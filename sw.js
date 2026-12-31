@@ -1,7 +1,7 @@
 ﻿// Offline support. "Network first": when the iPad is online it always gets the newest files
 // from Netlify (so a new deploy shows up right away), and a copy of each file is kept. When it's
 // offline, the kept copy is used instead, so the app still opens and works.
-const CACHE = 'family-app-v191-signin';
+const CACHE = 'family-app-v195-drawing-save';
 const CORE = [
   './',
   'index.html',
@@ -102,6 +102,7 @@ const CORE = [
   'coloring-menu.css',
   'fridge.css',
   'js/fridge.js',
+  'js/family-fridge.js',
   'assets/coloring/clothesline.png',
   'assets/coloring/fridge.png',
   'assets/coloring/gallery-back.png',

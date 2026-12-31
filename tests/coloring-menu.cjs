@@ -20,6 +20,12 @@ w.HTMLCanvasElement.prototype.getContext=function(){
   return this.ctx ||= {drawImage(){},fillRect(){},clearRect(){},setTransform(){}};
 };
 Object.assign(w, {
+  ParentAuth:{getFamilyId:()=> 'home',onChange(){}},
+  loadProfiles:()=>[{id:'one',name:'Alex'},{id:'two',name:'Sam'},{id:'three',name:'Jo'}],
+  getData:(key,fallback)=>JSON.parse(w.localStorage.getItem(key)||'null')??fallback,
+  FamilyFridge:{async sync(){return true},async change(){},list(id){return w.getData('family-app.fridge.'+id,[])},
+    limit:()=>1,settings:()=>({mode:'auto'}),async preferences(v){w.savedPrefs=v},
+    async read(show){show(Array.from({length:30},(_,i)=>({kid:'three',id:String(i),name:'Jo',mag:2,src:'data:image/jpeg;base64,AA=='})), '')}},
   ResizeObserver:class{observe(){}}, confirm:()=>true,
   Image:class{set src(v){this.naturalWidth=480;this.naturalHeight=336;this.onload?.();}},
   showScreen(id){screen=id;d.querySelectorAll('.screen').forEach(el=>el.classList.toggle('active',el.id===id));},
@@ -88,9 +94,25 @@ async function test(){
   book.click();action('Toggle fridge').click();
   assert.equal(pins()[0].id,'second');
   assert(get('fridge-switch').hidden);
-  assert.equal(get('gallery-title').textContent,'My Fridge');
+  assert.equal(get('gallery-title').textContent,'Our Fridge');
+  assert.equal(d.querySelectorAll('.ice-panel .ice-paper').length,31);
+  assert.equal(d.querySelectorAll('.ice-panel').length,2);
+  assert.equal(d.querySelectorAll('.artist-bar button').length,4);
+  d.querySelector('.ice-panel .view-only').click();
+  assert(!action('Delete drawing') && !action('Edit drawing') && !action('Take down'));
+  action('Back to Our Fridge').click();
+  d.querySelectorAll('.artist-bar button')[1].click();
+  assert.equal(d.querySelectorAll('.ice-panel .ice-paper').length,1);
   get('gallery-back-btn').click();
   assert.equal(get('gallery-title').textContent,'Gallery');
+  grid.firstElementChild.click();action('Toggle fridge').click();
+  assert.equal(d.querySelectorAll('.swap-grid button').length,1);
+  assert(action('Confirm replacement').disabled);
+  d.querySelector('.swap-grid button').click();action('Confirm replacement').click();
+  assert.equal(pins().length,1);assert.equal(pins()[0].id,'first');assert(rows.has('second'));
+  get('gallery-back-btn').click();book.click();action('Toggle fridge').click();
+  d.querySelector('.swap-grid button').click();action('Confirm replacement').click();
+  get('gallery-back-btn').click();
   book.click();action('Open a copy').click();
   assert.deepEqual(opened,{id:null,template:'bear'});
   await w.save(profile);
@@ -119,6 +141,16 @@ async function test(){
   filters[2].click();assert(!get('gallery-empty-hint').classList.contains('hidden'));
   get('gallery-back-btn').click();assert.equal(screen,'coloring-screen');
   get('coloring-back-btn').click();assert.equal(screen,'home');
+  get('parent-fridge-btn').click();await wait();
+  assert.equal(get('gallery-title').textContent,'Our Fridge');
+  assert.equal(d.querySelector('.ice-panel .signature').textContent,'Jo');
+  d.querySelector('[aria-label="Fridge settings"]').click();
+  const mode=d.querySelector('.fridge-dialog select');mode.value='custom';mode.onchange();
+  d.querySelector('.fridge-dialog input').value=8;
+  action('Save fridge settings').click();await wait();assert.equal(w.savedPrefs.limits.one,8);
+  d.querySelector('.ice-panel button').click();assert(action('Take down'));assert(!action('Edit drawing'));
+  action('Take down').click();assert.equal(d.querySelectorAll('.ice-panel .ice-paper').length,29);
+  get('gallery-back-btn').click();assert.equal(screen,'parent-screen');
   w.close();
   console.log('Coloring routes, speakers, filters, profile separation, stop replay, copy, edit, delete and full-storage retry passed.');
 }

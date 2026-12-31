@@ -7,10 +7,13 @@ function createFridge(studio,gallery,host,exit){
  function btn(parent,cls,text,label,click){
   const b=make('button',cls,parent);b.type='button';b.textContent=text;b.setAttribute('aria-label',label);b.title=label;b.onclick=click;return b
  }
- const toggle=btn(header,'ice-btn','🧲 My Fridge','My Fridge',()=>switchView(true))
+ const toggle=btn(header,'ice-btn','🧲 Our Fridge','Our Fridge',()=>switchView(true))
  toggle.id='fridge-switch';toggle.hidden=true
+ const familyBtn=btn(header,'ice-btn','\u2699 Limits','Fridge settings',manage)
+ familyBtn.hidden=true
  const rail=make('section','ice-scroll',studio),surface=make('div','ice-panel',rail)
- surface.innerHTML='<div class="ice-doors"></div><div class="ice-bar"></div><div class="ice-bottom"></div>'
+ const surfaceTemplate=()=>'<div class="ice-doors"></div><div class="ice-bar"></div><div class="ice-bottom"></div>'
+ surface.innerHTML=surfaceTemplate()
  const tray=make('aside','ice-tray',studio)
  const tab=btn(tray,'ice-tab','','Artwork drawer',()=>drawer(!expanded))
  const strip=make('div','ice-strip',tray),magnets=make('div','ice-magnets',tray)
@@ -60,9 +63,20 @@ function createFridge(studio,gallery,host,exit){
   return !!state&&state===current&&getActiveProfile()?.id===state.profileId
  }
  function persist(){
-  if(!owns())return
-  try{localStorage.setItem(current.key,JSON.stringify(current.pins))}
-  catch{hint('Storage full. Fridge changes may not be saved.')}
+  current.revision++
+  if(!owns()||current.parent)return
+  try{
+   localStorage.setItem(current.key,JSON.stringify(current.pins.filter(p=>!cards.get(p.id)?.remote)))
+   const session=current
+   host.api.sync(current.profileId).then(ok=>{
+    if(session!==current)return
+    if(!ok)hint('Saved here. Family sync pending.')
+    else{
+     const saved=host.api.list(current.profileId)
+     for(const p of session.pins)if(p.replace&&!saved.find(q=>q.id===p.id)?.replace)delete p.replace
+    }
+   })
+  }catch{hint('Storage full. Fridge changes may not be saved.')}
  }
  function drawer(open){
   expanded=open;tray.classList.toggle('expanded',open)
@@ -162,6 +176,7 @@ function createFridge(studio,gallery,host,exit){
   for(const b of filters.children)b.setAttribute('aria-pressed',String(b.dataset.kind===kind))
   let visible=0
   for(const f of cards.values()){
+   if(f.remote)continue
    f.hidden=kind!=='all'&&kind!==f.dataset.kind
    if(!f.hidden)visible++
   }
@@ -208,7 +223,7 @@ function createFridge(studio,gallery,host,exit){
  function open(profileId,pieces,kind){
   close()
   studio.classList.add('collection')
-  current={profileId,key:'family-app.fridge.'+profileId,pins:[],kind}
+  current={profileId,revision:0,filter:null,key:'family-app.fridge.'+profileId,pins:[],kind}
   for(const piece of pieces)if(piece.profileId===profileId)register(piece)
   try{
    const pins=JSON.parse(localStorage.getItem(current.key)||'[]')
@@ -216,13 +231,210 @@ function createFridge(studio,gallery,host,exit){
    if(Array.isArray(pins))for(const p of pins){
     if(!p||!cards.has(p.id)||seen.has(p.id)||![p.x,p.y,p.size,p.angle,p.mag].every(Number.isFinite))continue
     seen.add(p.id)
-    current.pins.push({id:p.id,x:clamp(p.x,0,1),y:clamp(p.y,0,7),angle:p.angle,
+    current.pins.push({id:p.id,page:p.page||0,replace:p.replace,x:clamp(p.x,0,1),y:clamp(p.y,0,7),angle:p.angle,
      size:clamp(p.size,.52,1.95),mag:clamp(Math.round(p.mag),0,7)})
    }
   }catch{hint('Could not restore the fridge layout.')}
   switchView(false);filter(kind)
+  refreshFamily()
+ }
+ const artistBar=make('nav','artist-bar',studio)
+ studio.insertBefore(artistBar,rail)
+ artistBar.hidden=true
+ const colorsByName={blue:'#2271ed',orange:'#ff9225',green:'#27b85b',red:'#ed4141',purple:'#9547df',pink:'#f15a9a',gold:'#e6ae12',silver:'#8492a8'}
+ const artistFor=id=>cards.get(id)?.page.profileId
+ const canMove=id=>current.parent||artistFor(id)===current.profileId
+ const artists=()=>host.kids()
+ const artist=id=>artists().find(k=>k.id===id)||{id,name:'Artist'}
+ const myPins=id=>current.pins.filter(p=>artistFor(p.id)===id)
+ const allowance=id=>host.api.limit(id)
+ function badge(parent,kid){
+  const el=make('span','artist-badge',parent)
+  el.style.setProperty('--rim',colorsByName[kid.dashboardColor]||kid.avatarColor||'#3079ee')
+  el.textContent=kid.name.slice(0,1).toUpperCase()
+  if(kid.photoUrl){
+   const img=make('img','',el);img.alt='';img.onerror=()=>img.remove();img.src=kid.photoUrl
+  }
+ }
+ function artistFilters(){
+  artistBar.replaceChildren()
+  function filterButton(id,label,kid){
+   const b=btn(artistBar,'', '',label,()=>{
+    current.filter=id;rail.scrollTop=0;selected=null;render()
+   })
+   if(kid)badge(b,kid)
+   make('span','',b).textContent=label
+   b.setAttribute('aria-pressed',String(current.filter===id))
+  }
+  filterButton(null,'All Kids')
+  for(const kid of artists()){
+   const max=allowance(kid.id)
+   filterButton(kid.id,kid.name+' '+myPins(kid.id).length+(Number.isFinite(max)?'/'+max:''),kid)
+  }
+ }
+ function manage(){
+  if(!current.parent)return
+  modalPanel('Fridge settings')
+  const session=current,settings=host.api.settings()
+  const label=make('label','',mount);label.textContent='Spots per child '
+  const mode=make('select','',label)
+  for(const [value,text] of [['auto','Automatic (24 shared spots)'],['custom','Custom'],['unlimited','Unlimited']]){
+   const opt=make('option','',mode);opt.value=value;opt.textContent=text
+  }
+  mode.value=settings.mode
+  const fields=[]
+  for(const kid of artists()){
+   const row=make('label','limit-row',mount);badge(row,kid)
+   make('span','',row).textContent=kid.name
+   const amount=make('input','',row)
+   amount.type='number';amount.min=1;amount.max=999;amount.step=1;amount.required=true
+   amount.value=settings.limits?.[kid.id]||host.api.limit(kid.id,{mode:'auto'})
+   fields.push({id:kid.id,amount,description:make('span','',row)})
+  }
+  mode.onchange=()=>{
+   for(const {id,amount,description} of fields){
+    amount.hidden=mode.value!=='custom'
+    description.textContent=amount.hidden?(mode.value==='auto'?host.api.limit(id,{mode:'auto'}):'Unlimited'):''
+   }
+  }
+  mode.onchange()
+  const msg=make('p','',mount)
+  msg.textContent='Lowering a limit keeps existing favorites. Take pictures down by tapping them.'
+  const save=btn(actions,'ice-btn','Save','Save fridge settings',async()=>{
+   if(mode.value==='custom'&&fields.some(f=>!f.amount.reportValidity()))return
+   const prefs={mode:mode.value,limits:{}}
+   for(const {id,amount} of fields)if(amount.checkValidity())prefs.limits[id]=Number(amount.value)
+   save.disabled=true
+   try{
+    await host.api.preferences(prefs)
+    if(current===session&&save.isConnected){dismiss();render();hint('Saved')}
+   }catch{msg.textContent='Could not save. Check the connection and Family Fridge SQL.';save.disabled=false}
+  })
+ }
+ function modalPanel(heading){
+  dismiss();opened={panel:true};viewer.hidden=false
+  header.inert=artistBar.inert=filters.inert=gallery.inert=rail.inert=tray.inert=true
+  mount.classList.add('fridge-dialog')
+  btn(viewerNav,'ice-btn','Cancel','Cancel',dismiss)
+  make('h2','',mount).textContent=heading
+ }
+ function replacePicker(p){
+  const own=myPins(current.profileId)
+  modalPanel('Your fridge is full!')
+  const message=make('p','',mount)
+  message.textContent=own.length+' of '+allowance(current.profileId)+' spots used. Pick a picture to take down. It stays in your Gallery.'
+  const choices=make('div','swap-grid',mount)
+  const swap=btn(actions,'ice-btn','Replace','Confirm replacement',()=>{})
+  swap.disabled=true
+  for(const old of own){
+   const fig=cards.get(old.id)
+   const b=btn(choices,'','',fig.getAttribute('aria-label'),()=>{
+    for(const el of choices.children)el.setAttribute('aria-pressed',String(el===b))
+    swap.disabled=false
+    swap.onclick=()=>{
+     if(!owns()||!pinFor(old.id))return
+     const original=fig.page.sourceId||old.id
+     const synced=new Map(getData('family-app.fridge-shared.'+current.profileId,[]))
+     const replace=synced.has(original)||fig.remote?original:old.replace||null
+     current.pins=current.pins.filter(q=>q.id!==old.id)
+     dismiss()
+     put({...old,id:p.id,replace},true)
+     hint('Favorite replaced')
+    }
+   })
+   const img=make('img','',b);img.alt='';img.src=fig.page.dataUrl
+  }
+ }
+ function remoteView(id){
+  const fig=cards.get(id),kid=artist(artistFor(id))
+  dismiss();opened={id};viewer.hidden=false
+  header.inert=artistBar.inert=filters.inert=gallery.inert=rail.inert=tray.inert=true
+  btn(viewerNav,'ice-btn','\u2190 Our Fridge','Back to Our Fridge',dismiss)
+  make('strong','',viewerNav).textContent=kid.name
+  const img=make('img','',mount);img.alt=kid.name;img.src=fig.page.dataUrl
+  if(canMove(id))btn(actions,'ice-btn','Take down','Take down',()=>{
+   if(confirm('Take this picture down? The original stays in the Gallery.')){dismiss();unpin(id)}
+  })
+ }
+ function remoteChange(id,p){
+  const fig=cards.get(id),session=current
+  if(!fig?.remote||!canMove(id))return
+  host.api.change(fig.page.profileId,fig.page.sourceId,p).catch(()=>{
+   if(current===session){hint('Could not save. Refreshing the fridge.');refreshFamily()}
+  })
+ }
+ function refreshFamily(){
+  const session=current,revision=session.revision
+  const request=session.request=(session.request||0)+1
+  function display(items,note){
+   if(current!==session||session.request!==request)return
+   if(gesture||opened){
+    clearTimeout(session.wait)
+    session.wait=setTimeout(()=>display(items,note),220)
+    return
+   }
+   if(revision!==session.revision){
+    if(onDoor)refreshFamily()
+    return
+   }
+   const mine=session.parent?[]:host.api.list(session.profileId)
+   const pins=mine.filter(p=>cards.has(p.id)).map(p=>({...p}))
+   for(const [id,fig] of cards)if(fig.remote)cards.delete(id)
+   for(const item of items){
+    if(!session.parent&&item.kid===session.profileId&&cards.has(item.id)){
+     if(!pins.some(p=>p.id===item.id))pins.push({...item.placement,id:item.id,mag:item.mag})
+     continue
+    }
+    const id='shared/'+item.kid+'/'+item.id
+    const fig=document.createElement('figure')
+    fig.remote=true
+    fig.page={profileId:item.kid,sourceId:item.id,dataUrl:item.src}
+    fig.setAttribute('aria-label',item.name+"'s drawing")
+    fig.thumb=make('canvas','',fig);fig.thumb.width=480;fig.thumb.height=336
+    cards.set(id,fig)
+    const image=new Image()
+    image.onload=()=>{
+     if(cards.get(id)!==fig)return
+     const c=fig.thumb.getContext('2d'),k=Math.min(464/image.naturalWidth,300/image.naturalHeight)
+     const w=k*image.naturalWidth,h=k*image.naturalHeight
+     c.fillStyle='white';c.fillRect(0,0,480,336);c.drawImage(image,(480-w)/2,(316-h)/2,w,h)
+     for(const b of rail.querySelectorAll('[data-paper]'))if(b.dataset.paper===id)paint(b,fig.thumb)
+    }
+    image.src=item.src
+    pins.push({...item.placement,id,mag:item.mag})
+   }
+   const order=new Map(items.map((item,index)=>[item.kid+'/'+item.id,index]))
+   const rank=p=>order.get(artistFor(p.id)+'/'+(cards.get(p.id)?.page.sourceId||p.id))??items.length
+   pins.sort((a,b)=>rank(a)-rank(b))
+   session.pins=[]
+   // Give older or colliding favorites an open spot on the next available row.
+   for(let p of pins){
+    if(![p.x,p.y,p.angle,p.size].every(Number.isFinite)||p.size<=0||p.size>2||
+       p.x<0||p.x>1||p.y<0||p.y>7||(p.page||0)>Math.ceil(pins.length/28)-1||session.pins.some(q=>
+       (q.page||0)===(p.page||0)&&Math.abs(q.x-p.x)<.07&&Math.abs(q.y-p.y)<.35)){
+     p={...p,...available(p.id),mag:p.mag}
+    }
+    session.pins.push(p)
+   }
+   session.note=note
+   if(onDoor&&note)hint(note)
+   render()
+  }
+  host.api.read((items,note)=>{
+   clearTimeout(session.wait)
+   display(items,note)
+  }).catch(()=>{if(current===session)hint('Family favorites unavailable')})
+ }
+ function familyView(){
+  close()
+  current={parent:true,pins:[],filter:null,revision:0}
+  studio.classList.add('collection')
+  switchView(true);refreshFamily()
  }
  function close(){
+  clearTimeout(current?.wait)
+  artistBar.hidden=familyBtn.hidden=true;artistBar.replaceChildren()
+  rail.querySelectorAll('.extra-panel').forEach(el=>el.remove())
   cancel();dismiss()
   onDoor=false;selected=null;filters.hidden=gallery.hidden=false
   title.textContent='Gallery';title.setAttribute('aria-label','Gallery')
@@ -235,14 +447,18 @@ function createFridge(studio,gallery,host,exit){
   gallery.replaceChildren()
  }
  function switchView(door){
+  familyBtn.hidden=!door||!current.parent
+  artistBar.hidden=!door
+  current.filter=null
   dismiss();onDoor=door;selected=null
   studio.classList.toggle('on-fridge',door);studio.dataset.collection=door?'fridge':'gallery'
-  studio.setAttribute('aria-label',door?'My Fridge':'Gallery')
-  title.textContent=door?'My Fridge':'Gallery';title.setAttribute('aria-label',title.textContent)
-  $('gallery-back-btn').setAttribute('aria-label',door?'Back to Gallery':'Back to Coloring')
+  studio.setAttribute('aria-label',door?'Our Fridge':'Gallery')
+  title.textContent=door?'Our Fridge':'Gallery';title.setAttribute('aria-label',title.textContent)
+  $('gallery-back-btn').setAttribute('aria-label',current.parent?'Back to Grown-ups':door?'Back to Gallery':'Back to Coloring')
   toggle.hidden=door
   filters.hidden=gallery.hidden=door;rail.hidden=tray.hidden=scroll.hidden=!door
-  if(door){rail.scrollTop=0;drawer(!current.pins.length)}
+  if(door&&current.note)hint(current.note)
+  if(door){rail.scrollTop=0;drawer(!current.parent&&!current.pins.length);tray.hidden=current.parent}
   render();measureLines();arrows()
  }
  function dismiss(){
@@ -252,10 +468,13 @@ function createFridge(studio,gallery,host,exit){
    mount.replaceChildren();actions.replaceChildren();viewerNav.replaceChildren()
   }
   viewer.hidden=true
+  mount.classList.remove('fridge-dialog')
+  artistBar.inert=false
   header.inert=filters.inert=gallery.inert=rail.inert=tray.inert=false
  }
  function view(id){
   const fig=cards.get(id),pin=pinFor(id)
+  if(fig?.remote)return remoteView(id)
   if(!fig||!owns())return
   dismiss()
   const session=current,piece=fig.page
@@ -264,7 +483,7 @@ function createFridge(studio,gallery,host,exit){
   const modal=opened={id}
   const active=()=>owns(session)&&opened===modal
   viewer.hidden=false
-  header.inert=filters.inert=gallery.inert=rail.inert=tray.inert=true
+  header.inert=artistBar.inert=filters.inert=gallery.inert=rail.inert=tray.inert=true
   const action=(text,label,fn)=>btn(actions,'ice-btn',text,label,fn)
   const edit=copy=>{if(active()){dismiss();host.edit(piece,copy)}}
   btn(viewerNav,'ice-btn','\u2190 Gallery','Back to Gallery',()=>{
@@ -272,7 +491,7 @@ function createFridge(studio,gallery,host,exit){
    else dismiss()
   })
   btn(viewerNav,'ice-btn edit','\u270f\ufe0f Edit','Edit drawing',()=>edit(false))
-  if(onDoor)action('\u2190 My Fridge','Back to My Fridge',dismiss)
+  if(onDoor)action('\u2190 Our Fridge','Back to Our Fridge',dismiss)
   action(pin?'\ud83e\uddf2 Take down':'\ud83e\uddf2 Fridge','Toggle fridge',()=>{
    if(!active())return
    dismiss()
@@ -301,6 +520,7 @@ function createFridge(studio,gallery,host,exit){
    })
   }
   action('\ud83d\udcc4 Copy','Open a copy',()=>edit(true))
+  if(onDoor)return // Originals can only be deleted from the child's personal Gallery.
   const del=action('\ud83d\uddd1 Delete','Delete drawing',async()=>{
    if(!active()||!confirm('Delete this drawing from the Gallery and fridge?'))return
    del.disabled=true
@@ -308,7 +528,7 @@ function createFridge(studio,gallery,host,exit){
     await deleteArtworkFromGallery(session.profileId,id)
     if(!owns(session))return
     if(opened?.id===id)dismiss()
-    cards.delete(id);fig.remove();unpin(id);filter(session.kind)
+    unpin(id);cards.delete(id);fig.remove();filter(session.kind)
    }catch(err){
     if(active()){del.disabled=false;hint('Could not delete the picture. Please try again.')}
    }
@@ -319,15 +539,16 @@ function createFridge(studio,gallery,host,exit){
   return {id,x:row<5?[.145,.354,.646,.855][col]:.155+col*.23,y:row+.5,
    size:1,angle:tilt(id),mag:i%8}
  }
- function placeNext(id){
-  let p
-  for(let i=0;i<28;i++){
-   p=slot(id,i)
-   if(!current.pins.some(q=>Math.abs(p.x-q.x)<.14&&Math.abs(p.y-q.y)<.7))break
-   if(i===27){hint('Make room by taking down a picture');return}
+ function available(id){
+  for(let i=0;;i++){
+   const p={...slot(id,i%28),page:Math.floor(i/28)}
+   if(!current.pins.some(q=>(q.page||0)===p.page&&Math.abs(p.x-q.x)<.14&&Math.abs(p.y-q.y)<.7))return p
   }
-  put(p)
-  const y=center(p.y)
+ }
+ function placeNext(id){
+  const p=available(id)
+  if(!put(p))return
+  const y=center(p.y)+surface.offsetHeight*p.page
   if(y<rail.scrollTop+rowH()/2||y>rail.scrollTop+rail.clientHeight-rowH()/2)rail.scrollTop=y-rail.clientHeight*.45
  }
  function paint(b,src){
@@ -338,7 +559,7 @@ function createFridge(studio,gallery,host,exit){
   const b=btn(parent,'ice-paper','','Artwork',null);b.dataset.paper=id
   b.setAttribute('aria-label',cards.get(id).getAttribute('aria-label'))
   paint(b,cards.get(id).thumb)
-  b.onclick=e=>{if(e.detail===0)tap(id,b)}
+  b.onclick=e=>{if(e.detail===0||b.classList.contains('view-only'))tap(id,b)}
   return b
  }
  function rowH(){return surface.querySelector('.ice-doors').offsetHeight/5}
@@ -358,34 +579,62 @@ function createFridge(studio,gallery,host,exit){
    for(const [id,fig] of cards)fig.classList.toggle('pinned',!!pinFor(id))
    return
   }
-  const left=strip.scrollLeft
+  artistFilters()
+  const left=strip.scrollLeft,top=rail.scrollTop
+  rail.querySelectorAll('.extra-panel').forEach(el=>el.remove())
+  const panels=[surface]
   strip.replaceChildren();surface.querySelectorAll('.ice-paper').forEach(el=>el.remove())
   for(const [id,fig] of cards){
    const pinned=!!pinFor(id)
    fig.classList.toggle('pinned',pinned)
-   if(!pinned)paper(strip,id)
+   if(!pinned&&!fig.remote)paper(strip,id)
   }
   controls.hidden=!pinFor(selected)
   strip.scrollLeft=left
   if(!strip.children.length)strip.textContent=cards.size?'All pictures displayed!':'Save a drawing to put it here!'
   updateStrip()
-  for(const p of current.pins){
-   if(!cards.has(p.id))continue
-   const b=paper(surface,p.id);position(b,p)
-   magnet(make('span','ice-pin',b),p.mag)
+  let visible=0
+  for(const pin of current.pins){
+   const kid=artist(artistFor(pin.id))
+   if(!cards.has(pin.id)||current.filter&&kid.id!==current.filter)continue
+   const p=current.filter?{...slot(pin.id,visible%28),page:Math.floor(visible/28),mag:pin.mag}:pin
+   visible++
+   const page=Number.isInteger(p.page)&&p.page>0?Math.min(p.page,current.pins.length):0
+   while(panels.length<=page){
+    const panel=make('div','ice-panel extra-panel',rail)
+    panel.innerHTML=surfaceTemplate();panels.push(panel)
+   }
+   const b=paper(panels[page],p.id);position(b,p)
+   const marker=make('span','photo-magnet',b)
+   marker.style.background=colors[p.mag];badge(marker,kid)
+   make('span','signature',b).textContent=kid.name
+   b.setAttribute('aria-label',kid.name+"'s drawing")
+   if(!canMove(p.id)||current.filter)b.classList.add('view-only')
    if(p.id===selected)b.classList.add('selected')
   }
+  rail.scrollTop=top
+  surface.querySelector('.family-note')?.remove()
+  if(!visible)make('div','family-note',surface).textContent='No favorites here yet'
   for(const [i,b] of [...magnets.children].entries())b.setAttribute('aria-pressed',String(pinFor(selected)?.mag===i))
  }
  function unpin(id){
+  if(!canMove(id))return
+  remoteChange(id,null)
   current.pins=current.pins.filter(p=>p.id!==id);selected=null;persist();render()
  }
- function put(p){
+ function put(p,replacing=false){
+  if(!canMove(p.id))return false
+  if(!replacing&&!pinFor(p.id)&&myPins(current.profileId).length>=allowance(current.profileId)){
+   render();replacePicker(p);return false
+  }
+  current.filter=null
+  remoteChange(p.id,p)
   current.pins=current.pins.filter(q=>q.id!==p.id);current.pins.push(p);selected=p.id
   persist();render()
-  const b=surface.lastElementChild
-  if(!reduced()){b.classList.add('land');setTimeout(()=>b.classList.remove('land'),550)}
+  const b=rail.querySelector(".ice-paper.selected")
+  if(b&&!reduced()){b.classList.add('land');setTimeout(()=>b.classList.remove('land'),550)}
   clickSound()
+  return true
  }
  function clickSound(){
   if(!window.AudioContext||reduced())return
@@ -400,7 +649,8 @@ function createFridge(studio,gallery,host,exit){
  }
  function tap(id,node){
   if(node.parentElement===strip)return placeNext(id)
-  if(onDoor&&expanded&&selected!==id){
+  if(!canMove(id)||current.filter)return view(id)
+  if(onDoor&&expanded&&selected!==id&&!cards.get(id)?.remote){
    const pin=pinFor(id);current.pins=current.pins.filter(p=>p!==pin);current.pins.push(pin)
    selected=id;persist();render();return
   }
@@ -496,7 +746,8 @@ function createFridge(studio,gallery,host,exit){
    e.preventDefault();return
   }
   const card=e.target.closest('[data-paper]')
-  const scroller=strip.contains(e.target)?strip:gallery.contains(e.target)?gallery:card&&surface.contains(card)?rail:null
+  if(card?.classList.contains('view-only'))return
+  const scroller=strip.contains(e.target)?strip:gallery.contains(e.target)?gallery:card&&rail.contains(card)?rail:null
   if(!scroller)return
   const node=card||e.target.closest('figure')||scroller
   const id=card?.dataset.paper,from=scroller===strip?'tray':scroller===rail?'fridge':'gallery'
@@ -556,20 +807,22 @@ function createFridge(studio,gallery,host,exit){
    }
   }else{
    g.justEntered=false
-   if(g.from==='fridge'&&!expanded&&g.y>innerHeight-34){drawer(true);g.autoOpened=true}
+   if(!current.parent&&g.from==='fridge'&&!expanded&&g.y>innerHeight-34){drawer(true);g.autoOpened=true}
    tray.classList.toggle('taking',g.from==='fridge'&&expanded&&g.y>tray.getBoundingClientRect().top)
   }
  }
  function drop(g){
   const rect=rail.getBoundingClientRect()
   let y=g.y-rect.top+rail.scrollTop
+  const page=surface.offsetHeight?Math.max(0,Math.floor(y/surface.offsetHeight)):0
+  y-=page*surface.offsetHeight
   const row=rowH(),gap=gapH(),freezer=y>5*row+gap/2
   y=(y-(freezer?gap:0))/row
   let x=(g.x-rect.left)/rect.width
   const near=slot(g.id,clamp(Math.floor(y),0,6)*4+(x<.25?0:x<.5?1:x<.75?2:3))
   if(Math.abs(x-near.x)<.035)x=near.x
   if(Math.abs(y-near.y)<.16)y=near.y
-  return bound({...g.p,x,y},freezer)
+  return bound({...g.p,x,y,page},freezer)
  }
  function bound(p,freezer=p.y>=5){
   const rect=rail.getBoundingClientRect(),row=rowH()
@@ -632,10 +885,11 @@ function createFridge(studio,gallery,host,exit){
  studio.addEventListener('keydown',e=>{if(current&&e.key==='Escape'){if(!back())exit()}})
  function back(){
   if(opened){dismiss();return true}
+  if(current?.parent){host.parentBack();return true}
   if(onDoor){switchView(false);return true}
   return false
  }
  close()
- return {open,close,back,filter}
+ return {open,close,back,filter,openFamily:()=>familyView(true)}
 }
 

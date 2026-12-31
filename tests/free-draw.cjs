@@ -19,13 +19,13 @@ const document = {
 };
 const records = new Map();
 const db = { transaction: () => ({ objectStore: name => ({
-  get: key => structuredClone(records.get(name + key)),
+  get: key => ({result:structuredClone(records.get(name + key)),set onsuccess(fn){fn()}}),
   put: value => records.set(name + (value.id || value.profileId), structuredClone(value))
 }) }) };
 const app = vm.runInNewContext(read('gallery') + `
   openGalleryDb = async () => db;
   txDone = async () => {};
-  idbRequest = async value => value;
+  idbRequest = async req => req.result;
   canvasToStoredDataUrl = () => 'data:image/png;base64,AA==';
 ` + read('free-draw') + '\nFreeDraw', {
   Image: class { async decode() {} },

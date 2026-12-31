@@ -249,3 +249,31 @@
 #gallery-screen .ice-strip{align-items:center}
 #gallery-screen .ice-tray{color:#192955}
 #gallery-screen .ice-paper{line-height:1}
+
+.family-note{position:absolute;top:1vh;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;padding:.45em .9em;background:#fff9df;color:#14316a;border-radius:2em;font-weight:bold;text-align:center;pointer-events:none}
+
+#gallery-screen.on-fridge #gallery-title{font-size:min(6vh,5.8vw)}
+#gallery-screen .artist-bar{display:flex;align-items:center;justify-content:safe center;gap:.65em;padding:5px 2vw 8px;flex:none;width:100%;overflow:auto;scrollbar-width:none;background:linear-gradient(#bdc3c7,#84888d);box-shadow:0 2px 6px #23293b66;z-index:3}
+#gallery-screen .artist-bar button{flex:none;display:flex;gap:.45em;align-items:center;justify-content:center;padding:.25em .85em;white-space:nowrap;min-height:clamp(32px,6vh,52px);color:#103974;background:linear-gradient(#fff,#d7edff);font:900 clamp(12px,2.25vh,24px) system-ui;border-radius:50px;border:2px solid white;box-shadow:0 3px #475a77}
+#gallery-screen .artist-bar button[aria-pressed=true]{background:linear-gradient(#fffa94,#ffb22e);box-shadow:0 3px #995010;color:#462302}
+.artist-badge{width:1.95em;aspect-ratio:1;position:relative;display:grid;place-items:center;overflow:hidden;background:var(--rim);color:white;border:solid 3px var(--rim);border-radius:50%;font-weight:900;box-shadow:0 0 0 1px #fff}
+.artist-badge img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#gallery-screen .photo-magnet{display:grid;place-items:center;position:absolute;top:1%;left:50%;transform:translate(-50%,-40%);width:20%;aspect-ratio:1;border-radius:50%;box-shadow:0 2px 3px #0007,inset 0 2px 3px #fff9;font-size:1.7vw;pointer-events:none}
+.photo-magnet .artist-badge{width:78%;border-width:.2vw}
+#gallery-screen .ice-panel .ice-paper canvas{height:84%;top:3%;bottom:auto}
+#gallery-screen .signature{position:absolute;bottom:2%;left:8%;width:82%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:bold italic calc(1.34vw * var(--size)) 'Segoe Print','Bradley Hand',cursive;color:#153565;line-height:1.25;text-align:right;pointer-events:none}
+#gallery-screen .ice-panel .view-only{touch-action:pan-y;cursor:pointer}
+#gallery-screen .ice-view-nav strong{color:white;font-size:clamp(18px,4vh,40px);overflow:hidden;text-overflow:ellipsis}
+#gallery-screen .fridge-dialog{border-radius:20px;background:#fff8e2;color:#193674;width:min(92vw,760px);height:auto;max-height:68vh;overflow:auto;overscroll-behavior:contain;padding:2vmin;text-align:center;font:800 clamp(15px,2.4vh,24px) system-ui}
+.fridge-dialog h2,.fridge-dialog p{margin:.45em 0}
+#gallery-screen .fridge-dialog h2{font-size:1.45em;filter:none;-webkit-text-stroke:0}
+.fridge-dialog select,.fridge-dialog input{font:inherit;max-width:100%;background:white;border:2px solid #6894d7;border-radius:10px;color:#194284;padding:.3em}
+.fridge-dialog .limit-row{display:flex;align-items:center;gap:.7em;margin:.65em auto;max-width:460px}
+.limit-row span:nth-child(2){margin-right:auto}
+.fridge-dialog input{width:5em}
+.swap-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:6px}
+#gallery-screen .swap-grid button{padding:0;background:white;border:3px solid #b6d6ff;border-radius:12px;overflow:hidden;aspect-ratio:1.4}
+#gallery-screen .swap-grid button[aria-pressed=true]{border-color:#1081ea;box-shadow:0 0 0 3px #ffb800}
+.swap-grid img{width:100%;height:100%;object-fit:contain}
+#gallery-screen .ice-btn:disabled{opacity:.55}
+@media(max-aspect-ratio:1/1){#gallery-screen .artist-bar{gap:5px}#gallery-screen .artist-bar button{padding:.25em .5em;font-size:12px}.swap-grid{grid-template-columns:repeat(3,1fr)}}

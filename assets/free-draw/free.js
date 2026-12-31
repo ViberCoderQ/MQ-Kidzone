@@ -1332,13 +1332,130 @@ function createFreeDraw(){
   trees:['Trees & Bushes',['Leafy tree','Bare tree','Tall fir','Small fir','Palm tree','Apple tree','Green bush','Flowering bush','Berry bush']],
   flowers:['Flowers & Plants',['Sunflower','Tulip','Daisy','Lavender','Rose','Hibiscus','Grass','Fern','Cactus']],
   animals:['Woodland Animals',['Rabbit','Squirrel','Chipmunk','Beaver','Groundhog','Porcupine','Bear','Deer','Moose']],
+  houses:['Houses',['Cottage','Farmhouse','Modern House','Victorian','Log Cabin','Beach House','Adobe House','A-Frame','Castle']],
   weather:['Sky & Weather',['Sun','Cloud','Storm cloud','Lightning','Raindrop','Raindrops','Snowflake','Snowflakes','Tornado']],
   more:['More',['🌈','🌟','🦋','🐱','🦖','🍓','🌻','🦄','🚀','⚽','💖','🐳']]
  }
  let lastGroup='trees',stickerSize=18,stampSheet=null
  const stickers=new Map()
- for(const key of [...Object.keys(sheets),'animals'])groups[key][1].forEach((name,i)=>stickers.set(name,{key,i}))
+ for(const key of [...Object.keys(sheets),'animals','houses'])groups[key][1].forEach((name,i)=>stickers.set(name,{key,i}))
  // Closed, layered paths keep every coloring region independent of the scene below.
+ // Each house is built from closed white shapes. Draw foreground features last
+ // so the scene and any wall seams cannot show through a door or window.
+ function houseSticker(i,path){
+  const box=(x,y,w,h)=>path('M'+x+' '+y+'h'+w+'v'+h+'h-'+w)
+  const arch=(x,y,w,h)=>path('M'+x+' '+(y+h)+'V'+(y+w/2)+'a'+w/2+' '+w/2+' 0 0 1 '+w+' 0V'+(y+h))
+  const round=(x,y,r)=>path('M'+(x-r)+' '+y+'a'+r+' '+r+' 0 1 0 '+2*r+' 0a'+r+' '+r+' 0 1 0 -'+2*r+' 0')
+  function door(x,y,w,base,curved=false){
+   if(curved)arch(x,y,w,base-y)
+   else box(x,y,w,base-y)
+   round(x+w-4.5,base-10,.75)
+  }
+  function windowAt(x,y,w,h){
+   box(x,y,w,h)
+   box(x,y,w/2,h)
+  }
+  function chimney(x,y){
+   box(x,y+5,11,24)
+   box(x-2,y,15,6)
+  }
+  switch(i){
+   case 0: // Cottage with a sweeping roof and round attic window
+    chimney(67,14)
+    path('M13 50L50 16L87 50V89H13')
+    path('M4 53Q28 39 42 14Q50 3 58 14Q72 39 96 53L82 53Q65 43 50 24Q35 43 18 53')
+    round(50,42,7)
+    windowAt(20,60,15,16);windowAt(65,60,15,16)
+    door(41,56,18,89,true)
+    path('M39 89H61L66 95H34')
+    break
+   case 1: // Farmhouse with gambrel roof and sheltered porch
+    box(12,46,76,44)
+    path('M5 45L17 20L50 7L83 20L95 45')
+    path('M23 45V27L33 21L43 27V45')
+    path('M57 45V27L67 21L77 27V45')
+    box(10,86,80,7)
+    windowAt(22,61,14,16);windowAt(64,61,14,16)
+    door(42,60,16,86)
+    box(12,54,6,32);box(82,54,6,32)
+    path('M5 56L13 45H87L95 56')
+    break
+   case 2: // Modern home with cantilevered upper level and garage
+    box(10,48,80,40)
+    box(26,19,64,29)
+    box(21,13,74,7)
+    box(34,26,47,16)
+    box(34,26,15,16);box(66,26,15,16)
+    box(5,48,90,7)
+    box(17,62,35,26);box(17,62,35,9)
+    door(60,61,14,88)
+    box(79,61,6,19)
+    break
+   case 3: // Victorian with a turret and bay window
+    path('M10 90V41L38 13L66 41V90')
+    path('M4 42L38 6L72 42H61L38 18L15 42')
+    arch(31,29,14,17)
+    box(10,51,51,6)
+    door(37,62,16,90,true)
+    box(16,64,13,16)
+    path('M61 84V36H89V84')
+    path('M54 37Q70 21 75 5Q80 21 96 37')
+    arch(68,43,14,15)
+    path('M61 63H89L95 71H55')
+    path('M57 71H93V85L87 90H63L57 85')
+    box(68,71,14,19)
+    break
+   case 4: // Log cabin
+    chimney(18,13)
+    path('M12 48L50 17L88 48')
+    path('M4 43L50 9L96 43L91 48L50 21L9 48')
+    round(50,36,6)
+    for(let y=48;y<88;y+=10)path('M11 '+y+'H89a5 5 0 0 1 0 10H11a5 5 0 0 1 0 -10')
+    windowAt(15,58,18,20);windowAt(67,58,18,20)
+    door(40,58,20,88)
+    break
+   case 5: // Raised beach house with a central stair
+    for(const x of [14,78])box(x,67,8,25)
+    box(13,35,74,34)
+    path('M4 36L27 13H73L96 36')
+    round(50,25,6)
+    windowAt(19,42,15,16);windowAt(66,42,15,16)
+    door(42,41,16,69)
+    box(7,68,86,6)
+    path('M39 74H61L71 94H29')
+    path('M36 80H64L67.5 87H32.5')
+    break
+   case 6: // Southwestern adobe with stepped parapets
+    path('M9 49V39Q9 35 13 35H35V18H89V49')
+    box(31,12,62,7)
+    windowAt(43,26,16,15);windowAt(66,26,16,15)
+    path('M5 87V49Q5 45 9 45H91Q95 45 95 49V87')
+    arch(13,55,16,21);arch(71,55,16,21)
+    arch(35,49,30,38);door(41,56,18,87,true)
+    break
+   case 7: // A-frame chalet
+    chimney(67,24)
+    path('M10 88L50 12L90 88')
+    path('M3 88L46 8Q50 1 54 8L97 88H86L50 24L14 88')
+    path('M38 57L50 34L62 57')
+    box(29,57,42,6)
+    door(42,68,16,88)
+    path('M22 83L34 66V83')
+    path('M78 83L66 66V83')
+    break
+   case 8: // Castle
+    path('M22 91V37H42V44H47V37H53V44H58V37H78V91')
+    for(const x of [10,68]){
+     box(x,36,22,55)
+     path('M'+(x-5)+' 37l16 -29l16 29')
+     arch(x+5,46,12,18)
+     box(x-3,83,28,8)
+    }
+    round(50,55,6)
+    door(40,66,20,91,true)
+    break
+  }
+ }
  function outlineSticker(c,label,x,y,side){
   const {key,i}=stickers.get(label)
   const scale=side*(label==='Small fir'?.63:1)/100
@@ -1371,7 +1488,10 @@ function createFreeDraw(){
    around(6,()=>path('M-4 -5 L-4 -21 L-14 -30 L-9 -35 L-4 -30 L-4 -43 L0 -47 L4 -43 L4 -30 L9 -35 L14 -30 L4 -21 L4 -5'))
    path('M0 -13 L12 -7 L12 7 L0 13 L-12 7 L-12 -7')
   }
-  if(key==='trees'){
+  if(key==='houses'){
+   c.lineWidth=Math.max(1.9,1.55/scale)
+   houseSticker(i,path)
+  }else if(key==='trees'){
    if(i===0||i===5){
     path('M35 94 Q45 85 43 65 L23 43 L44 54 L50 27 L56 53 L79 39 L57 67 Q55 83 66 94')
     path('M22 62 C0 67 0 38 14 36 Q9 15 32 17 C40 0 66 1 70 18 Q93 16 87 36 C106 47 86 72 69 61 Q48 77 22 62')
@@ -4265,7 +4385,7 @@ function createFreeDraw(){
    op.outline=true
    const {key,i}=stickers.get(stamp)
    if(stampSheet)op.flora=stampSheet
-   const factor=key==='animals'?(i<6?.55:.95):key==='trees'?(i<6?1:.62):key==='weather'&&[1,2,5,7,8].includes(i)?.7:.46
+   const factor=key==='houses'?1.25:key==='animals'?(i<6?.55:.95):key==='trees'?(i<6?1:.62):key==='weather'&&[1,2,5,7,8].includes(i)?.7:.46
    op.fontSize=Math.min(doc.w,doc.h)*factor*(.07+stickerSize*.016)
   }
   if(tool==='stickers'||tool==='text')return newItem(op)
@@ -4325,6 +4445,51 @@ function createFreeDraw(){
   if(op.kind==='lasso')selectArea(op.pts)
   else{base=null;commit(op,false)}
  }
+ function savePreview(page){
+  if(!page.book)return pad
+  const preview=document.createElement('canvas')
+  preview.width=pad.width;preview.height=pad.height
+  const g=preview.getContext('2d')
+  if(!g)throw new Error('Preview unavailable')
+  g.drawImage(pad,0,0)
+  g.globalCompositeOperation='multiply'
+  g.drawImage(lines,0,0)
+  return preview
+ }
+ function saveProblem(error,page){
+  const reason=error?.name||'Error'
+  const messages={
+   QuotaExceededError:'This device needs more space for the Gallery.',
+   InvalidStateError:'The Gallery connection closed.',
+   UnknownError:'The device could not write to the Gallery.',
+   AbortError:'The Gallery save was interrupted.',
+   TransactionInactiveError:'The Gallery stopped before saving.',
+   DataCloneError:'The device could not store the drawing steps.',
+   SecurityError:'The browser blocked saving this picture.',
+   'Invalid gallery owner':'The original picture is no longer available for this profile.',
+   'Profile changed':'The active profile changed. Return to the original profile to save.',
+   'Preview unavailable':'The device could not make a preview.'
+  }
+  menu('Your picture is still open')
+  const message=document.createElement('p')
+  message.textContent=messages[error?.message]||messages[reason]||'Gallery save failed ('+reason+').'
+  panel.append(message)
+  const box=options()
+  make('Try again',()=>{close();saveDrawing()},box,'primary')
+  make('Download picture',()=>{
+   let image
+   try{
+    image=savePreview(page)
+    const url=image.toDataURL('image/png')
+    if(!url.startsWith('data:image/png'))throw new Error()
+    const link=document.createElement('a')
+    link.download='Kid-Zone-'+Date.now()+'.png';link.href=url
+    document.body.append(link);link.click();link.remove()
+   }catch{message.textContent='Please take a screenshot before leaving this drawing.'}
+   finally{if(image&&image!==pad)image.width=image.height=1}
+  },box)
+  make('Keep drawing',close,box)
+ }
  async function saveDrawing(){
   if(!session||saving)return
   if(restores.has(ctx)){note('Opening drawing...');return}
@@ -4337,22 +4502,20 @@ function createFreeDraw(){
   saving=true;root.inert=true;clearTimeout(pending);pending=0
   try{
    const {draft,...choices}=data
-   let preview=pad
-   if(page.book){
-    preview=document.createElement('canvas')
-    preview.width=pad.width;preview.height=pad.height
-    const g=preview.getContext('2d')
-    g.drawImage(pad,0,0)
-    g.globalCompositeOperation='multiply'
-    g.drawImage(lines,0,0)
-   }
+   // The visible canvas already has the scene. Release scratch buffers before
+   // encoding its PNG and cloning the editable project into device storage.
+   if(cachedScene)cachedScene.canvas.width=cachedScene.canvas.height=1
+   if(staging)staging.width=staging.height=1
+   staging=boundaryPage=cachedScene=null
+   const preview=savePreview(page)
    try{await owner.save(preview,page,edits,choices)}
    finally{if(preview!==pad)preview.width=preview.height=1}
-   if(session===owner){stop();owner.finish(true)}
   }catch(error){
    console.error('[Free Draw] save failed',error)
-   if(session===owner){note('Could not save. Please try again.');autosave()}
+   if(session===owner){saveProblem(error,page);autosave()}
+   return
   }finally{saving=false;root.inert=false}
+  if(session===owner){stop();owner.finish(true)}
  }
  const actions={
   back:(library=false)=>{

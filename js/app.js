@@ -3461,7 +3461,22 @@
   const galleryEmptyHint = document.getElementById('gallery-empty-hint');
   let galleryKind = 'all', galleryRequest = 0;
   const exitGallery = () => showScreen('coloring-screen');
-  const fridge = createFridge(galleryScreen, galleryGrid, { edit: openCanvasForEdit }, exitGallery);
+  const fridge = createFridge(galleryScreen, galleryGrid, {
+    edit: openCanvasForEdit,
+    api: FamilyFridge,
+    kids: loadProfiles,
+    parentBack: () => showScreen('parent-screen')
+  }, exitGallery);
+  let galleryFamily = ParentAuth.getFamilyId();
+  ParentAuth.onChange(family => {
+    if (family !== galleryFamily && galleryScreen.classList.contains('active')) showProfileScreen();
+    galleryFamily = family;
+  });
+  document.getElementById('parent-fridge-btn').addEventListener('click', () => {
+    galleryRequest++;
+    showScreen('gallery-screen');
+    fridge.openFamily();
+  });
   document.getElementById('gallery-back-btn').addEventListener('click', () => {
     if (!fridge.back()) exitGallery();
   });

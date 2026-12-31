@@ -32,8 +32,12 @@ function openGalleryDb() {
       }
     };
     req.onsuccess = () => {
-      req.result.onversionchange = () => { req.result.close(); galleryDbPromise = null; };
-      resolve(req.result);
+      const db = req.result;
+      const connection = galleryDbPromise;
+      const forget = () => { if (galleryDbPromise === connection) galleryDbPromise = null; };
+      db.onversionchange = () => { db.close(); forget(); };
+      db.onclose = forget;
+      resolve(db);
     };
     req.onerror = () => { galleryDbPromise = null; reject(req.error); };
   });
@@ -50,7 +54,7 @@ function idbRequest(req) {
 function txDone(tx) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = event => reject(event.target?.error || tx.error || new Error("Gallery write failed"));
     tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
   });
 }
@@ -194,33 +198,83 @@ async function loadDrawingState(profileId) {
 }
 
 async function storeDrawingState(profileId, choices, draft) {
-  const db = await openGalleryDb();
-  const tx = db.transaction(DRAWING_STATE, 'readwrite');
-  tx.objectStore(DRAWING_STATE).put({ profileId, choices, draft });
-  await txDone(tx);
+  await writeGalleryProject(async db => {
+    const tx = db.transaction(DRAWING_STATE, 'readwrite');
+    tx.objectStore(DRAWING_STATE).put({ profileId, choices, draft });
+    await txDone(tx);
+  });
 }
 
-// Commit the editable document, lossless preview and draft together. A failed
-// transaction leaves the last working draft and original gallery record intact.
-async function saveDrawingProject(profileId, sourceId, canvas, drawing, state) {
-  const dataUrl = canvasToStoredDataUrl(canvas);
-  const db = await openGalleryDb();
-  const tx = db.transaction([ARTWORK_STORE, DRAWING_STATE], 'readwrite');
-  const store = tx.objectStore(ARTWORK_STORE);
-  const now = new Date().toISOString();
-  const piece = sourceId ? await idbRequest(store.get(sourceId)) : {
-    profileId, id: 'a-' + Date.now() + '-' + Math.floor(Math.random() * 1e6), createdAt: now
-  };
-  if (!piece || piece.profileId !== profileId || state.profileId !== profileId) throw new Error('Invalid gallery owner');
-  Object.assign(piece, { dataUrl, drawing, mode: drawing.book ? 'fill' : 'draw', templateId: drawing.book?.id || null, updatedAt: now });
-  delete piece.replay;
-  try {
-    store.put(piece);
-    tx.objectStore(DRAWING_STATE).put(state);
-  } catch (err) {
-    tx.abort();
-    throw err;
+// A backgrounded browser can discard a connection without a version change.
+// Retry an aborted write once on a fresh connection, retaining the same picture ID.
+async function writeGalleryProject(write) {
+  for (let attempt = 0; ; attempt++) {
+    const connection = openGalleryDb();
+    const db = await connection;
+    try {
+      return await write(db);
+    } catch (err) {
+      if (attempt || !['AbortError', 'InvalidStateError', 'UnknownError', 'TransactionInactiveError'].includes(err?.name)) throw err;
+      if (galleryDbPromise === connection) galleryDbPromise = null;
+      db.close?.();
+    }
   }
-  await txDone(tx);
-  return piece;
+}
+
+// Keep both writes in a single transaction. Queue edits during the read's
+// success event so the browser cannot commit before the puts are scheduled.
+async function saveDrawingProject(profileId, sourceId, canvas, drawing, state) {
+  const now = new Date().toISOString();
+  const id = sourceId || 'a-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);
+  if (state.profileId !== profileId) throw new Error('Invalid gallery owner');
+  let dataUrl;
+  const smallerPreview = () => {
+    const jpeg = canvas.toDataURL('image/jpeg', .92);
+    if (!jpeg.startsWith('data:image/')) throw new Error('Preview unavailable');
+    return jpeg;
+  };
+  try {
+    dataUrl = canvasToStoredDataUrl(canvas);
+    if (!dataUrl.startsWith('data:image/')) dataUrl = smallerPreview();
+  } catch (err) {
+    if (err.name === 'SecurityError') throw err;
+    dataUrl = smallerPreview();
+  }
+  async function commit(db) {
+    const tx = db.transaction([ARTWORK_STORE, DRAWING_STATE], 'readwrite');
+    const store = tx.objectStore(ARTWORK_STORE);
+    const done = txDone(tx);
+    let piece, failure;
+    function write(existing) {
+      try {
+        if (!existing || existing.profileId !== profileId) throw new Error('Invalid gallery owner');
+        piece = { ...existing, dataUrl, drawing, mode: drawing.book ? 'fill' : 'draw',
+          templateId: drawing.book?.id || null, updatedAt: now };
+        delete piece.replay;
+        store.put(piece);
+        tx.objectStore(DRAWING_STATE).put(state);
+      } catch (err) {
+        failure = err;
+        try { tx.abort(); } catch { /* Transaction already ended. */ }
+      }
+    }
+    if (sourceId) {
+      const req = store.get(sourceId);
+      req.onsuccess = () => write(req.result);
+    } else write({ profileId, id, createdAt: now });
+    try { await done; } catch (err) { throw failure || err; }
+    if (failure) throw failure;
+    return piece;
+  }
+  try {
+    return await writeGalleryProject(commit);
+  } catch (err) {
+    // Reduce only the displayed preview on quota pressure. Keep the full
+    // editable project and other drafts intact, including Replay.
+    if (err?.name !== 'QuotaExceededError' || !dataUrl.startsWith('data:image/png')) throw err;
+    const jpeg = smallerPreview();
+    if (jpeg.length >= dataUrl.length) throw err;
+    dataUrl = jpeg;
+    return writeGalleryProject(commit);
+  }
 }
