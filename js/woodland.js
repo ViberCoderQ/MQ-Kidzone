@@ -35,6 +35,7 @@ function mountWoodland(root){
    ctx.closePath()
   }
   const portrait=W/H<1.03
+  const phonePortrait=W<=500 && W<H
   const scale=portrait?Math.min(W/1024,H/1086):Math.min(W/1448,H/1086)
   // Keep tablet landscape on the complete illustration. Distribute the small
   // extra width across the picture and its matching touch coordinates.
@@ -49,17 +50,19 @@ function mountWoodland(root){
     draw(0,1060,1448,26,0,H-top-1,W,top+1)
   }
   const copy=(x,y,w,h)=>draw(x,y,w,h,left+x*scale,top+y*scale,w*scale,h*scale)
-  if(wide){
+  if(wide||phonePortrait){
    // Draw the original controls at their native proportions. No repeated edge strips.
    ctx.save()
    ctx.translate(left,top)
    ctx.scale(scale,scale)
-   ctx.save()
-   ctx.beginPath()
-   roundedRect(49,374,1349,667,133)
-   ctx.clip()
-   draw(0,0,1448,1086,0,0,1448,1086)
-   ctx.restore()
+   if(wide){
+    ctx.save()
+    ctx.beginPath()
+    roundedRect(49,374,1349,667,133)
+    ctx.clip()
+    draw(0,0,1448,1086,0,0,1448,1086)
+    ctx.restore()
+   }
    const piece=path=>{
     ctx.save();ctx.clip(new Path2D(path))
     draw(0,0,1448,1086,0,0,1448,1086);ctx.restore()
@@ -139,7 +142,21 @@ function mountWoodland(root){
    const dx=[0,.083*W,.917*W,W],dy=[start,start+.076*height,H-.126*height,H]
    for(let r=0;r<3;r++)for(let c=0;c<3;c++){
     if(r===1&&c===1)continue
-    draw(sx[c],sy[r],sx[c+1]-sx[c],sy[r+1]-sy[r],dx[c],dy[r],dx[c+1]-dx[c]+.5,dy[r+1]-dy[r]+.5)
+    const sw=sx[c+1]-sx[c],sh=sy[r+1]-sy[r]
+    const dw=dx[c+1]-dx[c]+.5,dh=dy[r+1]-dy[r]+.5
+    if(phonePortrait){
+     // Clip the keyboard in source coordinates so the surrounding trees
+     // and grass never stretch along with the wooden frame.
+     ctx.save()
+     ctx.translate(dx[c],dy[r])
+     ctx.scale(dw/sw,dh/sh)
+     ctx.translate(-sx[c],-sy[r])
+     ctx.beginPath()
+     roundedRect(49,374,1349,667,133)
+     ctx.clip()
+     draw(sx[c],sy[r],sw,sh,sx[c],sy[r],sw,sh)
+     ctx.restore()
+    }else draw(sx[c],sy[r],sw,sh,dx[c],dy[r],dw,dh)
    }
    const keyW=(dx[2]-dx[1])/cols,keyH=(dy[2]-dy[1])/rows
    keys.forEach((key,i)=>{

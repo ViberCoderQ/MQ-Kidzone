@@ -4,12 +4,12 @@ const {JSDOM}=require(require.resolve('jsdom',{paths:[__dirname,__dirname+'/../.
 const read=path=>fs.readFileSync(__dirname+'/../'+path,'utf8')
 const w=new JSDOM(read('assets/free-draw/index.html'),{runScripts:'outside-only',url:'http://localhost/',pretendToBeVisual:true}).window
 const d=w.document
-Object.assign(w,{ResizeObserver:class{observe(){} disconnect(){}},Path2D:class{},structuredClone,
+Object.assign(w,{ResizeObserver:class{observe(){} disconnect(){}},Path2D:class{moveTo(){} lineTo(){} quadraticCurveTo(){}},structuredClone,
   matchMedia:()=>({matches:false}),requestAnimationFrame:fn=>w.setTimeout(()=>fn(w.performance.now()),5)})
 Object.defineProperty(w.HTMLImageElement.prototype,'naturalWidth',{get:()=>1448})
 Object.defineProperty(w.HTMLImageElement.prototype,'naturalHeight',{get:()=>1086})
 w.HTMLCanvasElement.prototype.getContext=function(){
- return this.ctx??=new Proxy({canvas:this,getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4),width:w,height:h}),createLinearGradient:()=>({addColorStop(){}})},{
+ return this.ctx??=new Proxy({canvas:this,createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),createPattern:()=>({}),getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4),width:w,height:h}),createLinearGradient:()=>({addColorStop(){}})},{
   get:(t,k)=>t[k]??(()=>{})
  })
 }

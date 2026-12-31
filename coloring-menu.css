@@ -18,6 +18,9 @@
   padding: max(1.5vh,env(safe-area-inset-top)) env(safe-area-inset-right)
            max(4vh,env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
+@media (orientation: portrait) and (max-width: 500px) {
+  #coloring-screen { background-size: cover; }
+}
 #coloring-screen header { flex: none; width: 100%; padding-left: 1.5vw; }
 #coloring-back-btn { width: clamp(154px,24vw,48vh); max-width: 62vw; aspect-ratio: 2205/713; border-radius: 999px; }
 #coloring-back-btn > svg { display: block; width: 100%; height: 100%; pointer-events: none; }

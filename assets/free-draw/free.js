@@ -773,7 +773,7 @@ function createFreeDraw(){
   const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;host.append(b);return b
  }
  let shelfObserver
- function close(){shelfObserver?.disconnect();shelfObserver=null;panel.hidden=true;panel.classList.remove('size-panel');button('size').setAttribute('aria-expanded','false');panel.replaceChildren()}
+ function close(){shelfObserver?.disconnect();shelfObserver=null;panel.hidden=true;panel.classList.remove('size-panel','thickness-panel');button('size').setAttribute('aria-expanded','false');panel.replaceChildren()}
  function menu(title,bottom=false){
   close();panel.classList.toggle('bottom',bottom);panel.hidden=false
   const h=document.createElement('h3');h.textContent=title;panel.append(h)
@@ -924,13 +924,14 @@ function createFreeDraw(){
   b.setAttribute('aria-label',(tool==='erase'?'Eraser size ':tool==='stickers'?'Sticker size ':'Stroke size ')+value)
  }
  function sizePicker(){
-  if(panel.classList.contains('size-panel'))return close()
+  if(panel.classList.contains('size-panel')&&!panel.classList.contains('thickness-panel'))return close()
   if(selected){
    menu('Item size',true);panel.classList.add('size-panel')
    const slider=document.createElement('input'),unit=Math.min(doc.w,doc.h)/100
    slider.type='range';slider.min=3;slider.max=Math.max(150,Math.ceil(selected.size/unit));slider.value=selected.size/unit
    slider.setAttribute('aria-label','Item size');panel.append(slider)
-   slider.oninput=()=>{if(!under)prepareDrag();selected={...selected,size:slider.value*unit};previewItem()}
+   const original=selected
+   slider.oninput=()=>{if(!under)prepareDrag();selected=resizeItem(original,slider.value*unit);previewItem()}
    slider.onchange=()=>{if(selected)revise({})}
    return
   }
@@ -2155,10 +2156,11 @@ function createFreeDraw(){
   const s=o.size
   let match=t.links.get(n)
   if(!match&&webSources.has(o)){
-   let best=5.6*s
+   let best=(5.6*s)**2
+   const min=(.6*s)**2
    const consider=([a,b])=>{
-    const range=Math.hypot(a-x,b-y)
-    if(range>.6*s&&range<best){best=range;match=[(a-x)/s,(b-y)/s]}
+    const dx=a-x,dy=b-y,range=dx*dx+dy*dy
+    if(range>min&&range<best){best=range;match=[dx/s,dy/s]}
    }
    for(let j=n-7;j>=Math.max(0,n-120);j--)consider(t.nodes[j])
    for(const point of webSources.get(o))consider(point)
@@ -2169,7 +2171,13 @@ function createFreeDraw(){
    t.net.moveTo(x,y)
    if(o.effect==='Electricity'){
     arcBranch(t.net,x,y,x+dx*s,y+dy*s,o.detailSeed,n*13,.29)
-   }else t.net.quadraticCurveTo(x+dx*s/2,y+(dy/2+.32)*s,x+dx*s,y+dy*s)
+   }else{
+    t.net.quadraticCurveTo(x+dx*s/2,y+(dy/2+.32)*s,x+dx*s,y+dy*s)
+    if(t.freshNet){
+     t.freshNet.moveTo(x,y)
+     t.freshNet.quadraticCurveTo(x+dx*s/2,y+(dy/2+.32)*s,x+dx*s,y+dy*s)
+    }
+   }
   }
  }
  function extendExtra(t,o,a,b){
@@ -2222,7 +2230,14 @@ function createFreeDraw(){
   const [x,y]=t.nodes[0]
   return t.travel>5*s&&Math.hypot(t.tip[0]-x,t.tip[1]-y)<1.6*s
  }
- function drawStudioPen(c,o,line,t,dirty,progress){
+ function touchesRegions(regions,x,y,pad){
+  if(!regions)return true
+  for(const [l,t,w,h] of regions){
+   if(x>=l-pad&&x<=l+w+pad&&y>=t-pad&&y<=t+h+pad)return true
+  }
+  return false
+ }
+ function drawStudioPen(c,o,line,t,regions,progress){
   const name=o.effect,s=o.size,p=t.palette??=ribbonPalette(o.color)
   const [dark,shade,ink,light,pale,ice]=p
   const [x,y,angle]=t.tip,step=studioSteps[name],pad=4*s
@@ -2239,7 +2254,7 @@ function createFreeDraw(){
     case 'Vines':stroke(line,dark,.23);stroke(line,ink,.117);break
     case 'Rain':
      for(const [a,b,r,n] of t.drops){
-      if(dirty&&(a<dirty[0]-s||b<dirty[1]-s||a>dirty[0]+dirty[2]+s||b>dirty[1]+dirty[3]+s))continue
+      if(!touchesRegions(regions,a,b,s))continue
       stamp(a,b,.14+.05*Math.sin(n),n,false,r)
      }
      return
@@ -2307,7 +2322,7 @@ function createFreeDraw(){
    }
    if(name!=='Balloon')for(let n=0;n<t.nodes.length;n++){
     const [a,b,theta]=t.nodes[n]
-    if(dirty&&(a<dirty[0]-pad||b<dirty[1]-pad||a>dirty[0]+dirty[2]+pad||b>dirty[1]+dirty[3]+pad))continue
+    if(!touchesRegions(regions,a,b,pad))continue
     const left=t.travel/s-n*step
     if(name==='Dragon'&&left<.7||name==='Caterpillar'&&left<.92)continue
     const upright=name==='Clouds'||name==='Snow'||name==='Rain'||name==='Crystals'||name==='Northern Lights'
@@ -2316,22 +2331,63 @@ function createFreeDraw(){
    if(leadingPens.has(name))stamp(x,y,name==='Balloon'?0:angle,0,true)
   })
  }
+ // Spiderweb strands are additive. Keep the complete paths for the final
+ // blend, but while moving only mirror what was added since the last frame.
+ function flushWeb(job,final=false){
+  if(job!==liveTrail)return
+  job.queued=false
+  const o=job.web,t=job.extra
+  if(final){
+   if(o.pts.length>1){
+    ctx.drawImage(base,0,0)
+    drawExtra(ctx,o,job.line,t,null,1)
+   }
+   return
+  }
+  if(t.nodes.length===1)return
+  if(!job.freshLine){
+   // Remove the single-tap web once when it becomes a dragged thread.
+   ctx.drawImage(base,0,0)
+   drawExtra(ctx,o,job.line,t,null,0)
+  }else{
+   drawExtra(ctx,o,job.freshLine,{nodes:t.nodes,net:t.freshNet},null,0)
+  }
+  job.freshLine=new Path2D()
+  job.freshLine.moveTo(...o.pts.at(-1))
+  t.freshNet=new Path2D()
+ }
+ // The union of the reflected rectangles is the same in each mirror's
+ // coordinates, including when a strand crosses the center of the page.
+ function studioRegions(o,box){
+  if(o.effect==='Train'||o.mirror==='Kaleidoscope')return null
+  const [x,y,w,h]=box,r=base.width-x-w,b=base.height-y-h
+  const regions=[box]
+  if(o.mirror==='Four-way'||o.mirror==='Left / right')regions.push([r,y,w,h])
+  if(o.mirror==='Four-way'||o.mirror==='Top / bottom')regions.push([x,b,w,h])
+  if(o.mirror==='Four-way')regions.push([r,b,w,h])
+  return regions
+ }
  // Keep all input samples, but refresh only once per animation frame.
  function flushStudio(job){
   if(job!==liveTrail||!job.box)return
   const box=job.box,o=job.studio
   job.box=null
   ctx.save()
-  const dirty=o.mirror==='Off'&&o.effect!=='Train'?box:null
-  if(dirty){ctx.beginPath();ctx.rect(...box);ctx.clip()}
+  const regions=job.extra?studioRegions(o,box):o.mirror==='Off'?[box]:null
+  if(regions){
+   ctx.beginPath()
+   for(const region of regions)ctx.rect(...region)
+   ctx.clip()
+  }
   ctx.drawImage(base,0,0)
-  drawTrail(ctx,o,job,dirty,true)
+  if(job.extra)drawExtra(ctx,o,job.line,job.extra,regions,0)
+  else drawTrail(ctx,o,job,regions?box:null,true)
   ctx.restore()
  }
  function queueStudio(job,o,i){
   job.studio=o
   const [x,y]=o.pts[i],[a,b]=o.pts[i-1]||[x,y]
-  const pad=Math.ceil(o.size*(o.wash?1.4:o.chisel?1:o.effect==='Electricity'?6.5:o.effect==='Dragon'?dragonRadius:4))+3
+  const pad=Math.ceil(o.size*(o.continuous?1:o.wash?1.4:o.chisel?1:o.effect==='Electricity'?6.5:o.effect==='Dragon'?dragonRadius:4))+3
   // The newest curve replaces the straight preview from the previous midpoint.
   const [px,py]=o.chisel&&i>1?o.pts[i-2]:[a,b]
   const pending=job.box
@@ -2346,8 +2402,8 @@ function createFreeDraw(){
   if(i&&window.requestAnimationFrame)requestAnimationFrame(()=>flushStudio(job))
   else flushStudio(job)
  }
- function drawExtra(c,o,line,t,dirty,progress){
-  if(studioSteps[o.effect])return drawStudioPen(c,o,line,t,dirty,progress)
+ function drawExtra(c,o,line,t,regions,progress){
+  if(studioSteps[o.effect])return drawStudioPen(c,o,line,t,regions,progress)
   if(o.effect==='Snake')return snakeRange(c,o,t,0,t.nodes.length,true)
   const name=o.effect,s=o.size,colors=o.blend||ribbonPalette(o.color)
   const [a,b,d]=colors
@@ -2398,7 +2454,7 @@ function createFreeDraw(){
    const pad=4*s
    for(let n=0;n<t.nodes.length;n++){
     const [x,y,angle]=t.nodes[n]
-    if(dirty&&(x<dirty[0]-pad||y<dirty[1]-pad||x>dirty[0]+dirty[2]+pad||y>dirty[1]+dirty[3]+pad))continue
+    if(!touchesRegions(regions,x,y,pad))continue
     const p=Math.min(1,Math.max(0,(progress-.42*n/t.nodes.length)/.58))
     const phase=n*2.39996
     place(x,y,name==='Rope'||name==='Grow'||name==='Scales'?angle:0,s,()=>{
@@ -2771,8 +2827,83 @@ function createFreeDraw(){
   else requestAnimationFrame(frame)
  }
 
+ // Repeating the same translucent cap at each pointer sample leaves dark
+ // circles. Draw each layer once along the whole path, with fixed paper grain.
+ const continuousMedia=new Set(['Crayons','Colored Pencils','Markers','Brushes','Chalk'])
+ const inkPatterns=new Map()
+ function pigmentPattern(c,o){
+  const chalk=o.medium==='Chalk',brush=o.medium==='Brushes',wax=o.medium==='Crayons',key=o.medium+o.color
+  if(inkPatterns.has(key))return inkPatterns.get(key)
+  const paper=document.createElement('canvas')
+  const n=brush||wax?256:96
+  paper.width=paper.height=n
+  const g=paper.getContext('2d'),img=g.createImageData(n,n)
+  const [red,green,blue]=rgb(o.color)
+  if(brush||wax)washPaper??=paperTexture()
+  let seed=421
+  for(let i=0;i<img.data.length;i+=4){
+   if(brush){
+    // Keep the pigment anchored to the paper so it doesn't flicker as
+    // the stroke grows. Small shifts in coverage let underpainting show.
+    const grain=washPaper[i>>2]
+    img.data[i]=red;img.data[i+1]=green;img.data[i+2]=blue
+    img.data[i+3]=200+grain*46
+    continue
+   }
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0
+   const grain=seed/4294967296
+   img.data[i]=red;img.data[i+1]=green;img.data[i+2]=blue
+   if(wax){
+    // Wax catches on the raised paper and skips a few recessed fibers.
+    // Use the same texture on every pass so the grain stays still.
+    const tooth=washPaper[i>>2]
+    const deposit=grain+.32*tooth
+    img.data[i+3]=deposit<.065?25:105+148*deposit+32*tooth
+   }else img.data[i+3]=chalk?(grain<.32?0:grain*206):(grain<.12?0:65+grain*190)
+  }
+  g.putImageData(img,0,0)
+  const pattern=c.createPattern(paper,'repeat')
+  if(!pattern)return o.color
+  if(inkPatterns.size>=8)inkPatterns.delete(inkPatterns.keys().next().value)
+  inkPatterns.set(key,pattern)
+  return pattern
+ }
+ function drawContinuous(c,o,line,tip){
+  if(tip){
+   line=new Path2D(line)
+   line.lineTo(...tip)
+  }
+  mirrored(c,o,()=>{
+   c.lineCap=c.lineJoin='round'
+   function layer(width,opacity,ink=o.color){
+    c.strokeStyle=ink;c.lineWidth=width*o.size;c.globalAlpha=opacity
+    c.stroke(line)
+   }
+   if(o.medium==='Markers')return layer(1.2,.8)
+   if(o.medium==='Brushes'){
+    // Feather the perimeter around one centerline instead of offset bristles.
+    const paint=pigmentPattern(c,o)
+    layer(1.08,.18,paint)
+    layer(1.02,.43,paint)
+    layer(.97,.76,paint)
+    return layer(.91,.78,paint)
+   }
+   if(o.medium==='Chalk'){
+    layer(.92,.32)
+    return layer(1.28,.72,pigmentPattern(c,o))
+   }
+   if(o.medium==='Crayons'){
+    const wax=pigmentPattern(c,o)
+    layer(1.06,.28,wax)
+    layer(1,.72,wax)
+    return layer(.94,.78,wax)
+   }
+   layer(.42*.64,.55)
+   layer(.42,.85,pigmentPattern(c,o))
+  })
+ }
  function usesTrail(o){
-  if(o.chisel||o.wash)return true
+  if(o.continuous||o.chisel||o.wash)return true
   if(o.effect==='Scales')return o.kind==='pen'&&!!o.snake
   return o.kind==='pen'&&(motionSteps[o.effect]||['3D Tube','Stitch','Water'].includes(o.effect)||o.effect==='Hollow'||o.effect==='Candy'||o.effect==='Ribbon'||o.effect==='Fire'||o.effect==='Neon'||(!o.effect&&o.medium==='Neon Pens'))
  }
@@ -2840,7 +2971,7 @@ function createFreeDraw(){
  // Store only touched tiles for this stroke. The nearest point on the stroke
  // controls wetness, so extra pointer samples never darken a stationary brush.
  const washSide=64
- let washPaper,washTile
+ let washPaper,washLayer
  function wetSegment(tiles,size,[a,b],[x,y]){
   const r=Math.max(1.5,size*1.4),dx=x-a,dy=y-b,len=dx*dx+dy*dy
   const l=Math.floor(Math.min(x,a)-r),t=Math.floor(Math.min(y,b)-r)
@@ -2896,29 +3027,65 @@ function createFreeDraw(){
   const pigment=.31+.16*grain+.055*down+.09*wet+pool*pool*(.06+.12*dry+.085*down)
   return 255*fade*fade*(3-2*fade)*pigment
  }
+ // Use the grid for wetness only. Combine neighboring cells and limit
+ // multiply to actual pigment, even if the browser mishandles transparency.
+ const washSpan=washSide*8
+ let washPixels
  function drawWash(c,o,tiles,dirty,dry=1){
   washPaper??=paperTexture()
-  if(!washTile){
-   washTile=document.createElement('canvas')
-   washTile.width=washTile.height=washSide
+  if(!washLayer){
+   washLayer=document.createElement('canvas')
+   washLayer.width=washLayer.height=washSpan
   }
-  const g=washTile.getContext('2d'),img=g.createImageData(washSide,washSide)
-  const bytes=img.data,[red,green,blue]=rgb(o.color)
-  c.save()
-  if(c.globalCompositeOperation==='source-over')c.globalCompositeOperation='multiply'
-  for(const {u,v,wet} of tiles.values()){
+  const g=washLayer.getContext('2d',{willReadFrequently:true})
+  washPixels??=g.createImageData(washSide,washSide)
+  const bytes=washPixels.data,[red,green,blue]=rgb(o.color)
+  const groups=new Map()
+  for(const tile of tiles.values()){
+   const {u,v}=tile
    if(dirty&&(u>=dirty[0]+dirty[2]||v>=dirty[1]+dirty[3]||u+washSide<=dirty[0]||v+washSide<=dirty[1]))continue
-   for(let i=0;i<wet.length;i++){
-    const at=i*4
-    if(!wet[i]){bytes[at+3]=0;continue}
-    const grain=washPaper[((v+(i>>6))&255)*256+((u+(i&63))&255)]
-    bytes[at]=red;bytes[at+1]=green;bytes[at+2]=blue
-    bytes[at+3]=washAlpha(wet[i],grain,dry)
-   }
-   g.putImageData(img,0,0)
-   mirrored(c,o,()=>c.drawImage(washTile,u,v))
+   const x=Math.floor(u/washSpan)*washSpan,y=Math.floor(v/washSpan)*washSpan
+   const key=x+','+y
+   if(!groups.has(key))groups.set(key,{x,y,cells:[]})
+   groups.get(key).cells.push(tile)
   }
-  c.restore()
+  for(const {x,y,cells} of groups.values()){
+   const mask=new Path2D()
+   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
+   for(const {u,v,wet} of cells){
+    bytes.fill(0)
+    for(let row=0;row<washSide;row++){
+     let start=-1
+     const paperRow=((v+row)&255)*256
+     for(let col=0;col<=washSide;col++){
+      const i=row*washSide+col,at=i*4
+      if(col<washSide&&wet[i]){
+       bytes[at+3]=washAlpha(wet[i],washPaper[paperRow+((u+col)&255)],dry)
+       if(bytes[at+3]){
+        bytes[at]=red;bytes[at+1]=green;bytes[at+2]=blue
+        if(start<0)start=col
+        continue
+       }
+      }
+      if(start>=0){
+       mask.rect(u+start,v+row,col-start,1)
+       left=Math.min(left,u+start);right=Math.max(right,u+col)
+       top=Math.min(top,v+row);bottom=Math.max(bottom,v+row+1)
+       start=-1
+      }
+     }
+    }
+    g.putImageData(washPixels,u-x,v-y)
+   }
+   if(left===Infinity)continue
+   mirrored(c,o,()=>{
+    c.clip(mask)
+    if(c.globalCompositeOperation==='source-over')c.globalCompositeOperation='multiply'
+    const w=right-left,h=bottom-top
+    c.drawImage(washLayer,left-x,top-y,w,h,left,top,w,h)
+   })
+   g.clearRect(left-x,top-y,right-left,bottom-top)
+  }
  }
  function settleWash(o,tiles,snapshot){
   const animate=tiles.size<=48&&window.requestAnimationFrame&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -2957,9 +3124,22 @@ function createFreeDraw(){
   }
   if(o.inside&&!insidePoint(o.inside,p)&&!insidePoint(o.inside,last)){
    if(o.effect==='Electricity')trail.extra.charge=p
+   if(o.continuous&&trail.tip){line.lineTo(...trail.tip);trail.tip=null}
+   trail.freshLine?.moveTo(...p)
    line.moveTo(...p);return
   }
+  if(o.continuous&&(o.medium==='Brushes'||o.medium==='Crayons')){
+   // Round short turns without cutting across long, fast movements.
+   const dx=p[0]-last[0],dy=p[1]-last[1]
+   const fraction=Math.min(.5,o.size*.32/(Math.hypot(dx,dy)||1))
+   const x=dx*fraction,y=dy*fraction
+   line.quadraticCurveTo(...last,last[0]+x,last[1]+y)
+   line.lineTo(p[0]-x,p[1]-y)
+   trail.tip=p
+   return
+  }
   line.lineTo(...p)
+  trail.freshLine?.lineTo(...p)
   if(trail.extra)return extendExtra(trail.extra,o,last,p)
   if(trail.water)return trail.water.extend(last,p)
   if(trail.candy)return extendCandy(trail.candy,last,p,o.size)
@@ -3113,9 +3293,10 @@ function createFreeDraw(){
  }
 
  function drawTrail(c,o,{line,fire,ribbon,candy,water,extra,tip,tiles},dirty,wet=false){
+  if(o.continuous)return drawContinuous(c,o,line,tip)
   if(o.wash)return drawWash(c,o,tiles,dirty,wet?0:1)
   if(o.chisel)return drawHighlighter(c,o,line,tip)
-  if(extra)return drawExtra(c,o,line,extra,dirty,wet?0:1)
+  if(extra)return drawExtra(c,o,line,extra,dirty?[dirty]:null,wet?0:1)
   if(['3D Tube','Stitch','Water'].includes(o.effect)){
    const p=ribbonPalette(o.color)
    mirrored(c,o,()=>magicLine(c,o.effect,p,line,o.size))
@@ -3206,7 +3387,17 @@ function createFreeDraw(){
   const i=o.pts.length-1
   if(liveTrail.preview)return previewPaint(o,i,liveTrail.preview)
   if(i)extendTrail(liveTrail,o,i)
-  if(o.chisel||o.wash||studioSteps[o.effect])return queueStudio(liveTrail,o,i)
+  if(o.effect==='Spiderweb'){
+   const job=liveTrail
+   job.web=o
+   if(!i)return drawExtra(ctx,o,job.line,job.extra,null,0)
+   if(job.queued)return
+   job.queued=true
+   if(window.requestAnimationFrame)requestAnimationFrame(()=>flushWeb(job))
+   else flushWeb(job)
+   return
+  }
+  if(o.continuous||o.chisel||o.wash||studioSteps[o.effect])return queueStudio(liveTrail,o,i)
   if(liveTrail.snake){
    const job=liveTrail
    if(job.queued)return
@@ -3216,10 +3407,11 @@ function createFreeDraw(){
    return
   }
   if(o.effect==='Lava')return previewPaint(o,i,o.blend)
+  if(liveTrail.extra&&o.mirror!=='Off')return queueStudio(liveTrail,o,i)
   ctx.save()
   if(o.mirror==='Off'){
    // Only refresh the area touched by this movement.
-   const [x,y]=o.pts[i],[a,b]=o.pts[i-1]||[x,y],r=Math.ceil(o.size*(liveTrail.extra?(o.effect==='Spiderweb'?6.4:3.5):liveTrail.fire?3.6:(liveTrail.ribbon||liveTrail.candy)?2.6:1.5))+3
+   const [x,y]=o.pts[i],[a,b]=o.pts[i-1]||[x,y],r=Math.ceil(o.size*(liveTrail.extra?3.5:liveTrail.fire?3.6:(liveTrail.ribbon||liveTrail.candy)?2.6:1.5))+3
    dirty=[Math.floor(Math.min(x,a))-r,Math.floor(Math.min(y,b))-r,Math.ceil(Math.abs(x-a))+2*r+1,Math.ceil(Math.abs(y-b))+2*r+1]
    ctx.beginPath();ctx.rect(...dirty);ctx.clip()
   }
@@ -4416,9 +4608,16 @@ function createFreeDraw(){
  function shapeColors(o){
   const art=o.art,pts=vertices(art)
   let color=art.color,interior=art.interior||'#fff'
+  function ellipseEdge(x,y){
+   const [[a,b],[u,v]]=art.pts
+   const rx=Math.abs(u-a)/2,ry=Math.abs(v-b)/2
+   const dx=x-(a+u)/2,dy=y-(b+v)/2
+   const t=Math.atan2(dy*rx,dx*ry)
+   return Math.hypot(dx-rx*Math.cos(t),dy-ry*Math.sin(t))<=art.size/2
+  }
   for(const [x,y,ink] of o.fills){
    // A fill on the stroke and a fill inside the polygon are different edits.
-   const edge=art.label==='Line'||pts.some(([a,b],i)=>{
+   const edge=art.label==='Circle'?ellipseEdge(x,y):art.label==='Line'||pts.some(([a,b],i)=>{
     const [u,v]=pts[(i+1)%pts.length],dx=u-a,dy=v-b
     const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)))
     return Math.hypot(x-a-t*dx,y-b-t*dy)<=art.size/2
@@ -4428,22 +4627,79 @@ function createFreeDraw(){
   }
   return {color,interior}
  }
- function pullVertex(o,index,dx,dy){
+ function shapeWeight(o){return o.art.size*o.size/o.art.w}
+ // Move the centerline in page units, then rebuild with one uniform scale
+ // for both axes. Only the Thickness slider supplies a new stroke weight.
+ function reshape(o,{weight=shapeWeight(o),width,height,scale,vertex,dx,dy,edgeX=0,edgeY=0}){
   const {art,angle}=o,cos=Math.cos(angle),sin=Math.sin(angle)
-  const kx=o.size/art.w,ky=o.size*itemRatio(o)/art.h
-  const pts=vertices(art).map(([x,y],i)=>i===index?
-   [x+(dx*cos+dy*sin)/kx,y+(dy*cos-dx*sin)/ky]:[x,y])
-  // Reframe around the new bounds without moving the other vertices.
-  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),pad=art.size/2+2
-  const left=Math.min(...xs)-pad,top=Math.min(...ys)-pad
-  const width=Math.max(...xs)+pad-left,height=Math.max(...ys)+pad-top
-  const x=(left+(width-art.w)/2)*kx,y=(top+(height-art.h)/2)*ky
-  const [a,b]=o.pts[0],scale=640/Math.max(width,height)
-  const w=Math.ceil(width*scale),h=Math.ceil(height*scale)
-  const points=pts.map(([u,v])=>[(u-left)*w/width,(v-top)*h/height])
-  const next={...art,...shapeColors(o),w,h,pts:[points[0],points.at(-1)],vertices:points,size:art.size*scale}
-  return {...o,art:next,size:width*kx,heightRatio:height*ky/(width*kx),fills:[],
-   pts:[[a+x*cos-y*sin,b+x*sin+y*cos]]}
+  const sx=o.size/art.w,sy=o.size*itemRatio(o)/art.h
+  const page=([x,y])=>[(x-art.w/2)*sx,(y-art.h/2)*sy]
+  const points=vertices(art).map(page)
+  let ends=art.pts.map(page),cx=0,cy=0
+  if(vertex!=null){
+   points[vertex][0]+=dx*cos+dy*sin
+   points[vertex][1]+=dy*cos-dx*sin
+   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
+   cx=(Math.min(...xs)+Math.max(...xs))/2
+   cy=(Math.min(...ys)+Math.max(...ys))/2
+   ends=[points[0],points.at(-1)]
+  }
+  const bounds=points.length?points:ends
+  const spanX=2*Math.max(...bounds.map(p=>Math.abs(p[0]-cx)))
+  const spanY=2*Math.max(...bounds.map(p=>Math.abs(p[1]-cy)))
+  const margin=weight+4
+  // Edge handles change only the dragged axis. A pinch or Size slider
+  // scales both axes together, including lines with zero horizontal span.
+  const factor=(span,delta)=>span&&delta?Math.max(1,span+delta)/span:1
+  const uniform=scale??(width==null?1:spanX?factor(spanX,width-o.size):width/o.size)
+  const fx=height==null?uniform:factor(spanX,width-o.size)
+  const fy=height==null?uniform:factor(spanY,height-o.size*itemRatio(o))
+  const shiftX=edgeX*spanX*(fx-1)/2,shiftY=edgeY*spanY*(fy-1)/2
+  const k=640/(Math.max(spanX*fx,spanY*fy)+margin)
+  const w=Math.ceil((spanX*fx+margin)*k),h=Math.ceil((spanY*fy+margin)*k)
+  const localPoint=([x,y])=>[w/2+(x-cx)*fx*k,h/2+(y-cy)*fy*k]
+  const colors=shapeColors(o)
+  for(const key of ['color','interior']){
+   const spec=colors[key]
+   if(spec&&typeof spec==='object')colors[key]={...spec,period:spec.period*sx*k,aspect:(spec.aspect||1)*sy/sx}
+  }
+  const [x,y]=o.pts[0]
+  return {...o,size:w/k,heightRatio:h/w,fills:[],pts:[[x+(cx+shiftX)*cos-(cy+shiftY)*sin,y+(cx+shiftX)*sin+(cy+shiftY)*cos]],
+   art:{...art,...colors,w,h,size:weight*k,pts:ends.map(localPoint),vertices:points.map(localPoint)}}
+ }
+ function resizeItem(o,width){
+  return o.art.kind==='shapes'?reshape(o,{width}):{...o,size:width}
+ }
+ function thicknessPicker(){
+  if(panel.classList.contains('thickness-panel'))return close()
+  if(selected?.art.kind!=='shapes')return
+  menu('Thickness',true)
+  panel.classList.add('size-panel','thickness-panel')
+  const unit=Math.max(.55,doc.w/1250)
+  const row=document.createElement('div'),sample=document.createElement('span')
+  const slider=document.createElement('input')
+  slider.type='range';slider.min=1;slider.step=1
+  const value=Math.max(1,Math.round(shapeWeight(selected)/unit))
+  slider.max=Math.max(60,value);slider.value=value
+  slider.setAttribute('aria-label','Outline thickness')
+  row.append(sample,slider);panel.append(row)
+  if(session.voice)panel.append(session.voice('Outline thickness'))
+  function show(){
+   panel.querySelector('h3').textContent='Thickness '+slider.value
+   sample.style.height=Math.max(2,slider.value*.6)+'px'
+  }
+  show()
+  let original=selected
+  slider.oninput=()=>{
+   if(selected?.id!==original.id)return
+   if(!under)prepareDrag()
+   selected=reshape(original,{weight:Number(slider.value)*unit})
+   show();previewItem()
+  }
+  slider.onchange=()=>{
+   if(selected?.id!==original.id||selected===original)return
+   revise({});original=selected
+  }
  }
  function positionHandles(o){
   const isShape=o.art.kind==='shapes',points=isShape?vertices(o.art):[]
@@ -4467,6 +4723,7 @@ function createFreeDraw(){
  function selectItem(o){
   setPan(false);deselect();selected={...o,order:0}
   bar.classList.toggle('text-actions',o.art.kind==='text')
+  bar.classList.toggle('shape-actions',o.art.kind==='shapes')
   root.classList.add('editing-item');frame.hidden=bar.hidden=false
   $('draw-note').hidden=true;updateSize();positionFrame()
  }
@@ -4476,6 +4733,12 @@ function createFreeDraw(){
   if(next.remove)deselect();else selectItem(next)
  }
  function done(){deselect();choose('pen')}
+ const thickness=make('Thickness',thicknessPicker,bar,'shape-only')
+ thickness.setAttribute('aria-label','Outline thickness')
+ thickness.setAttribute('aria-controls','draw-panel')
+ bar.addEventListener('click',e=>{
+  if(!thickness.contains(e.target)&&panel.classList.contains('thickness-panel'))close()
+ },true)
  for(const [name,fn] of [
   ['Copy',()=>{const [x,y]=selected.pts[0],offset=Math.min(doc.w,doc.h)*.08
    revise({id:nextItemId(),pts:[[x+(x>doc.w/2?-offset:offset),y+(y>doc.h/2?-offset:offset)]]})}],
@@ -4526,7 +4789,7 @@ function createFreeDraw(){
    w*=distance(a,b)/Math.max(1,distance(drag.a,drag.b))
    angle+=angleOf(a,b)-angleOf(drag.a,drag.b)
   }else if(mode==='resize'&&o.art.kind==='shapes'&&cornerNames.includes(drag.corner)){
-   selected=pullVertex(o,cornerNames.indexOf(drag.corner),a[0]-drag.a[0],a[1]-drag.a[1])
+   selected=reshape(o,{vertex:cornerNames.indexOf(drag.corner),dx:a[0]-drag.a[0],dy:a[1]-drag.a[1]})
    previewItem();return
   }else if(mode==='resize'&&['shapes','text'].includes(o.art.kind)){
    // Project the drag onto the rotated shape axes, keeping the opposite corner fixed.
@@ -4535,16 +4798,20 @@ function createFreeDraw(){
    const h=w*itemRatio(o),limit=2*Math.max(doc.w,doc.h)
    const clamp=v=>Math.max(14,Math.min(limit,v))
    const width=sx?clamp(w+sx*(dx*cos+dy*sin)):w,height=sy?clamp(h+sy*(dy*cos-dx*sin)):h
-   const x=sx*(width-w)/2,y=sy*(height-h)/2
-   selected={...o,size:width,heightRatio:height/width,
-    pts:[[center[0]+x*cos-y*sin,center[1]+x*sin+y*cos]]}
+   if(o.art.kind==='shapes')selected=reshape(o,{width,height,edgeX:sx,edgeY:sy})
+   else{
+    const x=sx*(width-w)/2,y=sy*(height-h)/2
+    selected={...o,size:width,heightRatio:height/width,pts:[[center[0]+x*cos-y*sin,center[1]+x*sin+y*cos]]}
+   }
    previewItem();return
   }else if(mode==='resize')w*=distance(center,a)/Math.max(1,distance(center,drag.a))
   else if(mode==='rotate')angle+=angleOf(center,a)-angleOf(center,drag.a)
   else pos=[center[0]+a[0]-drag.a[0],center[1]+a[1]-drag.a[1]]
   if(b||mode==='rotate')angle=snapRotation(angle)
   const ratio=itemRatio(o)
-  selected={...o,size:Math.max(14/Math.max(1,ratio),Math.min(w,2*Math.max(doc.w,doc.h)/Math.max(1,ratio))),angle,
+  const size=Math.max(14/Math.max(1,ratio),Math.min(w,2*Math.max(doc.w,doc.h)/Math.max(1,ratio)))
+  const next=!b?o:o.art.kind==='shapes'?reshape(o,{scale:size/o.size}):{...o,size}
+  selected={...next,angle,
    pts:[[Math.max(0,Math.min(doc.w,pos[0])),Math.max(0,Math.min(doc.h,pos[1]))]]}
   previewItem()
  }
@@ -4734,6 +5001,7 @@ function createFreeDraw(){
   if(selection){gesture={kind:'move',start:p,dx:selection.dx,dy:selection.dy};return}
   const width=(tool==='erase'?rubber:size)*Math.max(.55,doc.w/1250)
   const op={kind:tool,color:ink,medium:instrument,size:width,mirror,effect,pts:[p],label:tool==='text'?caption:tool==='stickers'?stamp:shape}
+  if(tool==='pen'&&!effect&&!design&&continuousMedia.has(instrument))op.continuous=true
   if(tool==='pen'&&!effect&&!design&&instrument==='Highlighters')op.chisel=true
   if(tool==='pen'&&!effect&&!design&&instrument==='Watercolors')op.wash=true
   if(tool==='pen'&&!design&&mergeTools.has(effect))op.merge=data.mergePaint!==false
@@ -4803,6 +5071,7 @@ function createFreeDraw(){
   if(touches.has(e.pointerId))return endDrag(e)
   if(!gesture||e.isPrimary===false)return
   if(liveTrail?.studio)flushStudio(liveTrail)
+  if(liveTrail?.web)flushWeb(liveTrail,true)
   if(liveTrail?.snake)flushSnake(liveTrail)
   const more=liveTrail?.extra&&liveTrail
   const water=liveTrail?.water
@@ -4815,6 +5084,7 @@ function createFreeDraw(){
   }else if(more){webSources.delete(op);finishExtra(op,more,base)}
   if(water)animateWater(op,water,base)
   if(wash)settleWash(op,wash,base)
+  if((op.continuous||op.effect==='Spiderweb')&&base)base.width=base.height=1
   if(op.launch)explode(op)
   if(op.kind==='move')return
   if(op.kind==='shapes'){restorePage();base=null;newItem(op);return}
@@ -4823,11 +5093,11 @@ function createFreeDraw(){
  }
  // Release backing stores before encoding, even if the browser delays collection.
  function releaseBuffers(){
-  for(const canvas of [cachedScene?.canvas,staging,paintMask,paintTile,paintBase,hollowLayer,warpTile,bucketTile]){
+  for(const canvas of [cachedScene?.canvas,staging,paintMask,paintTile,paintBase,hollowLayer,warpTile,bucketTile,washLayer]){
    if(canvas)canvas.width=canvas.height=1
   }
   paintLast=paintScratch=boundaryPage=cachedScene=staging=null
-  paintMask=paintTile=paintBase=hollowLayer=warpTile=bucketTile=null
+  paintMask=paintTile=paintBase=hollowLayer=warpTile=bucketTile=washLayer=washPixels=null
  }
  function savePreview(page){
   if(!page.book)return pad
@@ -5013,7 +5283,7 @@ function createFreeDraw(){
   let overlay
   const c=canvas.getContext('2d'),clock=canvas.ownerDocument.defaultView
   const id=++playing
-  let index=0,step=0,last=0,trailBase,washTrail
+  let index=0,step=0,last=0,trailBase,replayTrail
   function tick(t){
    if(id!==playing)return
    if(index>=d.ops.length){finish();return}
@@ -5035,15 +5305,16 @@ function createFreeDraw(){
         trailBase.getContext('2d').drawImage(canvas,0,0)
        }
        const previous=step
-       step=Math.min(step+(op.wash?Math.max(4,Math.ceil(op.pts.length/48)):4),op.pts.length)
-       if(op.wash){
-        if(!previous)washTrail=makeTrail(op,1)
-        for(let i=Math.max(1,previous);i<step;i++)extendTrail(washTrail,op,i)
+       const incremental=op.wash||op.continuous||op.effect==='Spiderweb'
+       step=Math.min(step+(incremental?Math.max(4,Math.ceil(op.pts.length/48)):4),op.pts.length)
+       if(incremental){
+        if(!previous)replayTrail=makeTrail(op,1)
+        for(let i=Math.max(1,previous);i<step;i++)extendTrail(replayTrail,op,i)
        }
        c.drawImage(trailBase,0,0);c.save()
        if(op.inside)c.clip(insidePath(op.inside))
-       drawTrail(c,op,washTrail||makeTrail(op,step));c.restore()
-       if(step>=op.pts.length){trackMark(c,op);index++;step=0;trailBase=washTrail=null}
+       drawTrail(c,op,replayTrail||makeTrail(op,step));c.restore()
+       if(step>=op.pts.length){trackMark(c,op);index++;step=0;trailBase=replayTrail=null}
       }else if(op.kind==='pen'||op.kind==='erase'){
        for(let n=0;n<4&&step<op.pts.length;n++)segment(c,op,step++)
        if(step>=op.pts.length){

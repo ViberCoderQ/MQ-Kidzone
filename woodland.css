@@ -10,6 +10,9 @@
   background-repeat:no-repeat;
   background-origin:border-box;
 }
+@media (orientation: portrait) and (max-width: 500px) {
+  #profile-screen.woodland-loading, #profile-screen.woodland-ready { background-size: cover; }
+}
 #profile-screen.woodland-loading .signin-inner{visibility:hidden}
 #profile-screen .wood-top{display:contents}
 #profile-screen:not(.woodland-ready) :is(.wood-art,.wood-surface){display:none}
