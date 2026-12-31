@@ -1,7 +1,7 @@
 ﻿// Offline support. "Network first": when the iPad is online it always gets the newest files
 // from Netlify (so a new deploy shows up right away), and a copy of each file is kept. When it's
 // offline, the kept copy is used instead, so the app still opens and works.
-const CACHE = 'family-app-v198-manual-save';
+const CACHE = 'family-app-v200-design-fill';
 const CORE = [
   './',
   'index.html',

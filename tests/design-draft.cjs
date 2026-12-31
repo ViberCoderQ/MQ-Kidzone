@@ -4,12 +4,23 @@ const {JSDOM}=require(require.resolve('jsdom',{paths:[__dirname,__dirname+'/../.
 const read=path=>fs.readFileSync(__dirname+'/../'+path,'utf8')
 const w=new JSDOM(read('assets/free-draw/index.html'),{runScripts:'outside-only',url:'http://localhost/',pretendToBeVisual:true}).window
 const d=w.document
+let reads=0,boxed=false
 Object.assign(w,{ResizeObserver:class{observe(){} disconnect(){}},Path2D:class{constructor(){return new Proxy({},{get:()=>()=>{}})}},DOMMatrix:class{translate(){return this} scale(){return this} rotate(){return this}},structuredClone,
   matchMedia:()=>({matches:false}),requestAnimationFrame:fn=>w.setTimeout(()=>fn(w.performance.now()),5)})
 Object.defineProperty(w.HTMLImageElement.prototype,'naturalWidth',{get:()=>1448})
 Object.defineProperty(w.HTMLImageElement.prototype,'naturalHeight',{get:()=>1086})
 w.HTMLCanvasElement.prototype.getContext=function(){
- return this.ctx??=new Proxy({canvas:this,createPattern:()=>({setTransform(){},uncloneable(){}}),createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4),width:w,height:h}),createLinearGradient:()=>({addColorStop(){}})},{
+ return this.ctx??=new Proxy({canvas:this,createPattern:()=>({setTransform(){},uncloneable(){}}),createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),getImageData:(x,y,w,h)=>{
+  if(this.id==='draw-paper')reads++
+  const data=new Uint8ClampedArray(w*h*4).fill(255)
+  for(let row=0;row<h;row++)data.fill(0,(row*w+(w>>1))*4,(row*w+(w>>1))*4+3)
+  if(boxed&&w===320&&h===200&&this.id!=='draw-paper'){
+   for(let y=10;y<=50;y++)for(let x=10;x<=50;x++){
+    if(x===10||y===10||x===50||y===50)data.fill(0,(y*w+x)*4,(y*w+x)*4+3)
+   }
+  }
+  return {data,width:w,height:h}
+ },createLinearGradient:()=>({addColorStop(){}})},{
   get:(t,k)=>t[k]??(()=>{})
  })
 }
@@ -48,6 +59,8 @@ async function test(){
  }
  const act=name=>d.querySelector('[data-act='+name+']').click()
  act('tools');click('Grass');act('fill')
+ d.getElementById('draw-inside').click()
+ const before=reads
  for(let i=0;i<100;i++){
   const e={pointerType:'mouse',button:0,pointerId:1,clientX:100+i,clientY:101,preventDefault(){}}
   pad.onpointerdown(e)
@@ -55,6 +68,10 @@ async function test(){
   pad.onpointerup(e);pad.onlostpointercapture(e)
  }
  await new Promise(r=>setTimeout(r,500))
+ assert.equal(reads,before,'Stay Inside must not read the painted sheet')
+ assert(page.ops[3].inside)
+ assert.equal(page.ops.at(-1).inside,page.ops[3].inside)
+ assert.equal(page.ops.at(-1).inside.runs[2],160)
  w.dispatchEvent(new w.Event('pagehide'))
  assert.equal(attempts,0)
  assert.equal(rows.size,0)
@@ -92,12 +109,65 @@ async function test(){
  assert(art.drawing.ops.at(-1).packedPoints)
  const reopened=w.openDrawingSteps(art.drawing)
  assert.equal(JSON.stringify(reopened.ops.at(-1).pts),JSON.stringify(page.ops.at(-1).pts))
+ const scene={w:320,h:200,ops:[{kind:'scene',name:'Fields',illustrated:true}]}
+ w.drawingEditor.start({...options,drawing:scene,choices:{stayInside:true}})
+ const mark=()=>{
+  const e={pointerType:'touch',button:0,pointerId:2,clientX:100,clientY:101,preventDefault(){}}
+  pad.onpointerdown(e);pad.onpointerup(e);pad.onlostpointercapture(e)
+ }
+ mark()
+ assert(scene.ops.at(-1).inside)
+ act('tools');click('Magic Tools');click('Rainbow')
+ mark()
+ assert.equal(scene.ops.at(-1).effect,'Rainbow')
+ assert.equal(scene.ops.at(-1).inside,undefined)
+ act('back');click('Leave without saving')
+ const blank={w:320,h:200,ops:[]}
+ w.drawingEditor.start({...options,drawing:blank,choices:{stayInside:true}})
+ const atStart=reads
+ mark()
+ assert.equal(blank.ops.at(-1).inside,undefined)
+ assert.equal(reads,atStart)
+ act('back');click('Leave without saving')
+ boxed=true
+ const item={id:'test',name:'Test'}
+ const book={w:320,h:200,book:item,ops:[]}
+ w.drawingEditor.start({...options,drawing:book,item,image:()=>new w.Image()})
+ mark()
+ assert.equal(book.ops.at(-1).inside.runs.length,39*3)
+ act('library');click('Leave without saving')
+ const sticker={kind:'item',id:1,angle:0,size:40,pts:[[30,30]],fills:[],
+  art:{kind:'stickers',label:'Star',pts:[[20,20]],w:40,h:40,fontSize:40}}
+ const sheet={w:320,h:200,ops:[sticker]}
+ w.drawingEditor.start({...options,drawing:sheet,choices:{stayInside:true}})
+ mark()
+ assert.equal(sheet.ops.at(-1).inside.runs.length,39*3)
+ act('back');click('Leave without saving')
+ boxed=false
  w.drawingEditor.start({...options,drawing:null})
  act('back')
  assert(d.getElementById('freedraw').hidden)
  w.drawingEditor.start({...options,drawing:null})
  act('scenes');click('Fields');act('back');click('Leave without saving')
  assert(d.getElementById('freedraw').hidden)
+ // The mocked canvas reports alternating colors after the design is laid down.
+ // Ordinary pixel matching would pick one pixel, not the left half of the page.
+ w.Path2D=class{pixels=0;rect(x,y,w,h){this.pixels+=w*h}}
+ const surface=pad.getContext('2d'),sized=surface.getImageData
+ let pixels
+ surface.fill=path=>{pixels=path.pixels}
+ surface.getImageData=(...args)=>{
+  const image=sized(...args)
+  for(let i=0;i<image.data.length;i+=4)image.data[i]=(i/4)%251
+  return image
+ }
+ const old={w:320,h:200,ops:structuredClone(page.ops.slice(0,2))}
+ w.drawingEditor.start({...options,drawing:old})
+ act('fill');mark()
+ assert.equal(pixels,160*200,'replace after reopening')
+ act('undo');pixels=0;mark()
+ assert.equal(pixels,160*200,'replace after undo')
+ act('back');click('Leave without saving')
  assert.equal(tries,4)
  console.log('Fields, Grass, Tiger, 10,100 brush points, manual exit, no draft writes and generic save retry passed.')
 }

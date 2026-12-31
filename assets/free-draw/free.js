@@ -8,39 +8,47 @@ function sceneFrame(op,w,h){
  return {left:Math.max(0,x),top:Math.max(0,y),
   right:Math.min(w,x+Math.round(width))-1,bottom:Math.min(h,y+Math.round(height))-1}
 }
-function enclosedRuns(img,x,y,frame){
- const {width:w,height:h,data}=img
- x=Math.floor(x);y=Math.floor(y)
- const {left:x0,top:y0,right:x1,bottom:y1}=frame||{left:0,top:0,right:w-1,bottom:h-1}
- if(x<x0||x>x1||y<y0||y>y1)return null
- const start=(y*w+x)*4,r=data[start],g=data[start+1],b=data[start+2]
- const seen=new Uint8Array(w*h),stack=[y*w+x],runs=[]
- function matches(i){
-  const j=i*4
-  return !seen[i]&&Math.abs(data[j]-r)<=28&&Math.abs(data[j+1]-g)<=28&&Math.abs(data[j+2]-b)<=28
+// Index connected strips of paper while the original artwork is available.
+// A touch then needs only a row lookup, even after a textured bucket fill.
+function indexPaper(w,h,wall,frame){
+ const {left,top,right,bottom}=frame||{left:0,top:0,right:w-1,bottom:h-1}
+ const rows=[]
+ function root(span){
+  while(span.parent){
+   if(span.parent.parent)span.parent=span.parent.parent
+   span=span.parent
+  }
+  return span
  }
- while(stack.length){
-  const i=stack.pop()
-  if(!matches(i))continue
-  const row=Math.floor(i/w),first=row*w+x0,last=row*w+x1
-  if(!frame&&(row===0||row===h-1))return null
-  let left=i,right=i
-  while(left>first&&matches(left-1))left--
-  while(right<last&&matches(right+1))right++
-  if(!frame&&(left===first||right===last))return null
-  seen.fill(1,left,right+1)
-  runs.push(left-row*w,row,right-left+1)
-  for(const offset of [-w,w]){
-   if((offset<0&&row===y0)||(offset>0&&row===y1))continue
-   let open=false
-   for(let j=left;j<=right;j++){
-    const valid=matches(j+offset)
-    if(valid&&!open)stack.push(j+offset)
-    open=valid
+ for(let y=top;y<=bottom;y++){
+  const row=rows[y]=[],above=rows[y-1]||[],offset=y*w
+  let cursor=0,x=left
+  while(x<=right){
+   while(x<=right&&wall[offset+x])x++
+   if(x>right)break
+   const start=x
+   while(x<=right&&!wall[offset+x])x++
+   const span={start,end:x}
+   row.push(span)
+   while(cursor<above.length&&above[cursor].end<=start)cursor++
+   for(let i=cursor;i<above.length&&above[i].start<x;i++){
+    const a=root(span),b=root(above[i])
+    if(a!==b)a.parent=b
    }
   }
  }
- return runs.length?runs:null
+ for(let y=top;y<=bottom;y++)for(const span of rows[y]){
+  const group=root(span)
+  if(!frame&&(y===top||y===bottom||span.start===left||span.end===right+1))group.open=true
+  const mask=group.mask??={runs:[],x:0,y:0,k:1}
+  mask.runs.push(span.start,y,span.end-span.start)
+ }
+ return ([x,y])=>{
+  const span=rows[y]?.find(s=>s.start<=x&&x<s.end)
+  if(!span)return false // starting on the printed ink
+  const group=root(span)
+  return group.open?null:group.mask
+ }
 }
 const insidePaths=new WeakMap()
 function insidePath(mask){
@@ -58,7 +66,7 @@ function insidePath(mask){
 }
 // Index the mask once so checking a point never traverses the canvas path.
 const insideRows=new WeakMap()
-function insidePoint(mask,[x,y]){
+function maskRows(mask){
  let rows=insideRows.get(mask)
  if(!rows){
   rows=new Map()
@@ -70,11 +78,49 @@ function insidePoint(mask,[x,y]){
   }
   insideRows.set(mask,rows)
  }
+ return rows
+}
+function insidePoint(mask,[x,y]){
+ const rows=maskRows(mask)
  const spans=rows.get(Math.floor((y-mask.y)/mask.k))
  if(!spans)return false
  const px=(x-mask.x)/mask.k
  for(let i=0;i<spans.length;i+=2)if(px>=spans[i]&&px<spans[i+1])return true
  return false
+}
+// Live designs only need the part of the outline touched in this frame.
+// Interior strokes can skip clipping entirely. Keep full paths for Replay,
+// transformed masks and mirrors, where a stroke may cover several areas.
+function brushClip(mask,pts,from,radius){
+ let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
+ for(let i=Math.max(0,from-1);i<pts.length;i++){
+  const [x,y]=pts[i]
+  left=Math.min(left,x);right=Math.max(right,x)
+  top=Math.min(top,y);bottom=Math.max(bottom,y)
+ }
+ left=Math.floor(left-radius);right=Math.ceil(right+radius)
+ top=Math.floor(top-radius);bottom=Math.ceil(bottom+radius)
+ const rows=maskRows(mask)
+ let covered=true
+ for(let y=top;y<bottom;y++){
+  const spans=rows.get(y)
+  let full=false
+  if(spans)for(let i=0;i<spans.length;i+=2){
+   if(spans[i]<=left&&spans[i+1]>=right){full=true;break}
+  }
+  if(!full){covered=false;break}
+ }
+ if(covered)return null
+ const path=new Path2D()
+ for(let y=top;y<bottom;y++){
+  const spans=rows.get(y)
+  if(!spans)continue
+  for(let i=0;i<spans.length;i+=2){
+   const a=Math.max(left,spans[i]),b=Math.min(right,spans[i+1])
+   if(b>a)path.rect(a,y,b-a,1)
+  }
+ }
+ return path
 }
 function insideFlash(pad,mask){
  if(!mask)return
@@ -83,14 +129,16 @@ function insideFlash(pad,mask){
  if(previous&&previous.maskRef===mask)return
  if(previous){previous.width=previous.height=1;previous.remove()}
  const glow=document.createElement('canvas')
- glow.maskRef=mask;glow.width=pad.width;glow.height=pad.height;glow.className='inside-flash'
+ const scale=Math.min(1,400/Math.max(pad.width,pad.height))
+ glow.maskRef=mask;glow.width=Math.ceil(pad.width*scale);glow.height=Math.ceil(pad.height*scale);glow.className='inside-flash'
  const c=glow.getContext('2d')
+ c.scale(glow.width/pad.width,glow.height/pad.height)
  c.fillStyle='#069bff';c.fill(insidePath(mask))
  const bounds=pad.getBoundingClientRect(),outer=parent.getBoundingClientRect()
  Object.assign(glow.style,{left:(bounds.left-outer.left)+'px',top:(bounds.top-outer.top)+'px',width:bounds.width+'px',height:bounds.height+'px'})
  parent.append(glow)
  glow.onanimationend=()=>{glow.width=glow.height=1;glow.remove()}
- setTimeout(()=>glow.remove(),650)
+ setTimeout(glow.onanimationend,650)
 }
 function insideButton(button,on,toggle){
  button.classList.add('stay-inside')
@@ -1185,16 +1233,83 @@ function createFreeDraw(){
  }
  function blank(c){
   sceneInk.delete(c)
+  designAreas.delete(c)
   c.fillStyle='white';c.fillRect(0,0,c.canvas.width,c.canvas.height)
+ }
+ // Keep pattern identity separate from the displayed colors. The map is
+ // transient: undo, resize and replay rebuild it from the same drawing steps.
+ const designAreas=new WeakMap()
+ function designArea(c){
+  if(!designAreas.has(c))designAreas.set(c,{keys:new Map(),pending:[]})
+  return designAreas.get(c)
+ }
+ function designId(area,spec){
+  if(!spec||typeof spec!=='object')return 0
+  const key=JSON.stringify([spec.name,spec.inks,spec.period,spec.angle,spec.x,spec.y,spec.aspect])
+  if(!area.keys.has(key))area.keys.set(key,area.keys.size+1)
+  return area.keys.get(key)
+ }
+ function trackMark(c,op){
+  if(op.kind==='fill'||op.kind==='scene'||op.kind==='clear')return
+  const area=op.design?designArea(c):designAreas.get(c)
+  if(area)area.pending.push(op)
+ }
+ // Brush movement only queues a reference. Rasterize pending strokes once,
+ // on the next bucket tap, using the same stroke widths, clips and mirrors.
+ function updateDesignAreas(area,w,h){
+  for(const op of area.pending)if(op.design)designId(area,op.design)
+  area.ids??=new Uint8Array(w*h)
+  if(area.keys.size>255&&area.ids.BYTES_PER_ELEMENT===1)area.ids=new Uint16Array(area.ids)
+  const ids=area.ids
+  if(!area.pending.length)return ids
+  const tile=document.createElement('canvas')
+  tile.width=w;tile.height=h
+  try{
+   const t=tile.getContext('2d',{willReadFrequently:true})
+   // Keep the temporary pixel copies small on tablets.
+   const rows=Math.min(h,96),image=t.createImageData(w,rows),bytes=image.data
+   for(let y=0;y<h;y+=rows){
+    const end=Math.min(ids.length,(y+rows)*w)
+    for(let i=y*w,j=0;i<end;i++,j+=4){
+     bytes[j]=ids[i]&255;bytes[j+1]=ids[i]>>8;bytes[j+3]=255
+    }
+    t.putImageData(image,0,y)
+   }
+   for(const op of area.pending){
+    t.save()
+    if(op.kind==='pen'&&op.design){
+     const id=designId(area,op.design)
+     if(op.inside)t.clip(insidePath(op.inside))
+     printStroke(t,op,0,op.pts.length,'rgb('+(id&255)+','+(id>>8)+',0)')
+    }else{
+     // Normal paint covers a design without becoming part of it.
+     if(op.kind!=='select')t.globalCompositeOperation='destination-out'
+     apply(t,op)
+    }
+    t.restore()
+   }
+   for(let y=0;y<h;y+=rows){
+    const out=t.getImageData(0,y,w,Math.min(rows,h-y)).data
+    for(let i=y*w,j=0;j<out.length;i++,j+=4){
+     ids[i]=out[j+3]===255&&!out[j+2]?out[j]|(out[j+1]<<8):0
+    }
+   }
+   area.pending.length=0
+   return ids
+  }finally{tile.width=tile.height=1}
  }
  // Trace the connected interior separately from its antialiased border.
  // Border pixels never seed more spans, even on a one-pixel divider.
- function bucketRegion(img,w,h,start,wall,outline){
+ function bucketRegion(img,w,h,start,wall,outline,ids,replacement=0){
   const bytes=img.data,pixels=new Uint32Array(bytes.buffer,bytes.byteOffset,w*h)
   const old=pixels[start],r=bytes[4*start],g=bytes[4*start+1],b=bytes[4*start+2]
   const mask=new Uint8Array(w*h),stack=[start],path=new Path2D(),edges=[]
   let x0=w,y0=h,x1=0,y1=0
-  function match(i){return !mask[i]&&pixels[i]===old&&!wall?.[i]&&!outline?.[i]}
+  const target=ids?.[start]||0
+  function match(i){
+   return !mask[i]&&!wall?.[i]&&!outline?.[i]&&
+    (target?ids[i]===target:!ids?.[i]&&pixels[i]===old)
+  }
   function mark(i,amount){
    const weight=Math.min(255,Math.round(amount*255))
    if(weight<=1||mask[i]>=weight)return
@@ -1206,7 +1321,7 @@ function createFreeDraw(){
    mask[i]=weight
   }
   function border(i,step,room){
-   if(room<1||mask[i]===1)return
+   if(room<1||mask[i]===1||target||ids?.[i])return
    // Book outlines are on a separate multiply layer. Paint just underneath.
    if(wall?.[i]){
     if(pixels[i]===old)mark(i,1)
@@ -1243,6 +1358,7 @@ function createFreeDraw(){
    while(left>first&&match(left-1))left--
    while(right<last&&match(right+1))right++
    mask.fill(1,left,right+1)
+   if(ids)ids.fill(replacement,left,right+1)
    path.rect(left-first,row,right-left+1,1)
    border(left-1,-1,left-first);border(right+1,1,last-right)
    for(const offset of [-w,w]){
@@ -1259,7 +1375,7 @@ function createFreeDraw(){
   return {path,mask,edges,x0,y0,x1,y1}
  }
  // Classify only source artwork. Kids can still replace their own black fills.
- const sceneInk=new WeakMap(),stickerInk=new WeakMap()
+ const sceneInk=new WeakMap(),stickerInk=new WeakMap(),sceneRegions=new WeakMap()
  function inkMask(data){
   const mask=new Uint8Array(data.length/4)
   for(let i=0;i<mask.length;i++){
@@ -1281,10 +1397,15 @@ function createFreeDraw(){
  function flood(c,x,y,col,outline=sceneInk.get(c)){
   const {width:w,height:h}=c.canvas,start=y*w+x,wall=bookLayers.get(c)?.wall
   if(wall?.[start]||outline?.[start])return
-  const img=c.getImageData(0,0,w,h),bytes=img.data,seed=4*start
   const solid=typeof col==='string'?rgb(col):null
-  if(solid&&bytes[seed+3]===255&&solid.every((v,k)=>v===bytes[seed+k]))return
-  const {path,mask,edges,x0,y0,x1,y1}=bucketRegion(img,w,h,start,wall,outline)
+  const area=solid?designAreas.get(c):designArea(c)
+  const replacement=designId(area,col)
+  const ids=area&&updateDesignAreas(area,w,h)
+  const img=c.getImageData(0,0,w,h),bytes=img.data,seed=4*start
+  if(solid&&!ids?.[start]&&bytes[seed+3]===255&&solid.every((v,k)=>v===bytes[seed+k]))return
+  const replacing=ids?.[start]
+  const {path,mask,edges,x0,y0,x1,y1}=bucketRegion(img,w,h,start,wall,outline,ids,replacement)
+  if(solid&&replacing&&!ids.some(Boolean))designAreas.delete(c)
   const paint=designs.paint(c,col)
   if(edges.length){
    const width=x1-x0+1,height=y1-y0+1
@@ -1702,7 +1823,14 @@ function createFreeDraw(){
    c.putImageData(page,0,0)
    const canvas=document.createElement('canvas')
    canvas.width=c.canvas.width;canvas.height=c.canvas.height
-   canvas.getContext('2d').putImageData(page,0,0);cachedScene={key:sceneKey,canvas,outline:inkMask(page.data)}
+   canvas.getContext('2d').putImageData(page,0,0)
+   const outline=inkMask(page.data)
+   // Match the white paper used by the original color-tolerance scan.
+   const wall=new Uint8Array(pixels.length)
+   for(let i=0;i<wall.length;i++)wall[i]=pixels[i]===0xffffffff?0:1
+   const frame=sceneFrame(op,page.width,page.height)
+   sceneRegions.set(outline,{wall,frame,lookup:indexPaper(page.width,page.height,wall,frame)})
+   cachedScene={key:sceneKey,canvas,outline}
    sceneInk.set(c,cachedScene.outline)
    return
   }
@@ -3234,14 +3362,13 @@ function createFreeDraw(){
 
  // One path per animation frame during input, one path per stroke on restore.
  // Leave the pattern in paper coordinates even as the individual paths change.
- function printStroke(c,o,from,to){
+ function printStroke(c,o,from,to,ink=designs.paint(c,o.design)){
   const pts=o.pts
   if(from>=to)return
   const [x,y]=pts[Math.max(0,from-1)]
   const path=new Path2D()
   path.moveTo(from?x:x-.01,y)
   for(let i=from;i<to;i++)path.lineTo(...pts[i])
-  const ink=designs.paint(c,o.design)
   mirrored(c,o,()=>{
    c.strokeStyle=ink;c.lineCap=c.lineJoin='round';c.lineWidth=o.size
    c.stroke(path)
@@ -3252,7 +3379,11 @@ function createFreeDraw(){
   if(!job||activePrint!==job)return
   job.queued=false
   const end=job.op.pts.length
+  if(job.next===end)return
+  const clip=job.local&&brushClip(job.op.inside,job.op.pts,job.next,job.op.size/2+2)
+  if(clip){ctx.save();ctx.clip(clip)}
   printStroke(ctx,job.op,job.next,end)
+  if(clip)ctx.restore()
   job.next=end
  }
  function queuePrint(){
@@ -3395,7 +3526,7 @@ function createFreeDraw(){
   g.drawImage(img,...rect,(d.w-w)/2,(d.h-h)/2,w,h)
   const pixels=g.getImageData(0,0,d.w,d.h).data,wall=new Uint8Array(d.w*d.h)
   for(let i=0;i<wall.length;i++)wall[i]=pixels[4*i]<175?1:0
-  const layer={key,wall,img}
+  const layer={key,wall,img,lookup:c===ctx?indexPaper(d.w,d.h,wall):null}
   bookLayers.set(c,layer)
   if(c===ctx){lines.hidden=false;lines.style.transform=pad.style.transform}
   else if(c.canvas.parentElement?.classList.contains('playing'))c.canvas.after(sheet)
@@ -3437,6 +3568,7 @@ function createFreeDraw(){
     pendingImages.delete(event.target)
     if(!pendingImages.size){
      if(c===ctx&&doc!==d)return
+     if(c===ctx)boundaryPage=null
      rebuild(c,d)
     }
    }
@@ -3463,14 +3595,21 @@ function createFreeDraw(){
   for(let i=0;i<ops.length;i++){
    const op=ops[i]
    if(mergedOp(op)){
-    while(samePaint(op,ops[i+1]))i++
+    trackMark(target,op)
+    while(samePaint(op,ops[i+1]))trackMark(target,ops[++i])
     mergePaint(target,ops,i)
     continue
    }
    if(op.illustrated&&!op.sceneW){op.sceneW=d.w;op.sceneH=d.h}
    apply(target,op)
+   trackMark(target,op)
   }
   if(target!==c){
+   designAreas.delete(c)
+   if(designAreas.has(target)){
+    designAreas.set(c,designAreas.get(target))
+    designAreas.delete(target)
+   }
    if(sceneInk.has(target))sceneInk.set(c,sceneInk.get(target))
    else sceneInk.delete(c)
    c.drawImage(staging,0,0)
@@ -3478,50 +3617,50 @@ function createFreeDraw(){
  }
  let boundaryPage=null
  function render(){boundaryPage=null;if(doc&&ctx)rebuild(ctx,doc)}
+ // Build from original line art only. Never sample the painted sheet, even
+ // after bucket fills, background changes or Magic Tools strokes.
+ function drawingBoundaries(){
+  const book=bookLayers.get(ctx),outline=sceneInk.get(ctx)
+  const scene=outline&&sceneRegions.get(outline)
+  const wall=book?.wall||scene?.wall||outline
+  const frame=scene?.frame||(outline?sceneFrame(pageOps(doc.ops)[0],doc.w,doc.h):null)
+  const stickers=layers(doc.ops).filter(o=>o.kind==='item'&&o.art.kind==='stickers')
+  if(!stickers.length){
+   if(!wall)return {}
+   return {lookup:book?.lookup||scene?.lookup||indexPaper(doc.w,doc.h,wall,frame)}
+  }
+  // Draw uncolored stickers at their current scale, position and rotation.
+  // Opaque sticker interiors cover any scene lines underneath them.
+  const tile=document.createElement('canvas')
+  tile.width=doc.w;tile.height=doc.h
+  try{
+   const c=tile.getContext('2d',{willReadFrequently:true})
+   for(const item of stickers)drawItem(c,{...item,fills:[]})
+   const pixels=c.getImageData(0,0,doc.w,doc.h).data
+   const combined=inkMask(pixels)
+   if(wall)for(let i=0;i<combined.length;i++)if(pixels[i*4+3]<=64)combined[i]=wall[i]
+   return {lookup:indexPaper(doc.w,doc.h,combined,frame)}
+  }finally{tile.width=tile.height=1}
+ }
  function lockStroke(op,p){
-  if(!boundaryPage){
-   let source=ctx
-   // Previously assisted coloring must not become a wall on the next stroke.
-   const visible=pageOps(doc.ops)
-   // The dots and stripes in assisted paint aren't new coloring boundaries.
-   const painted=o=>o.inside||o.printAssist
-   if(visible.some(painted)){
-    const clean=document.createElement('canvas')
-    clean.width=doc.w;clean.height=doc.h
-    source=clean.getContext('2d',{willReadFrequently:true})
-    rebuild(source,{...doc,ops:visible.filter(o=>!painted(o))})
-   }
-   boundaryPage=source.getImageData(0,0,doc.w,doc.h)
-   if(source!==ctx)source.canvas.width=source.canvas.height=1
-   boundaryPage.frame=sceneFrame(visible[0],doc.w,doc.h)
-   const wall=bookLayers.get(ctx)?.wall
-   if(wall){
-    const pixels=new Uint32Array(boundaryPage.data.buffer)
-    for(let i=0;i<wall.length;i++)if(wall[i])pixels[i]=0xff000000
-   }
+  boundaryPage??=drawingBoundaries()
+  if(!boundaryPage.lookup)return
+  const mask=boundaryPage.lookup(p)
+  if(mask===false)return false
+  if(mask){
+   op.inside=mask
+   if(mask!==boundaryPage.last)insideFlash(pad,mask)
   }
-  // Reuse the same outline when the child alternates between painted regions.
-  const regions=boundaryPage.regions??=[]
-  const region=regions.find(mask=>insidePoint(mask,p))
-  if(region){
-   op.inside=region
-   insideFlash(pad,op.inside)
-   return
-  }
-  const runs=enclosedRuns(boundaryPage,...p,boundaryPage.frame)
-  if(runs){
-   op.inside={runs,x:0,y:0,k:1}
-   regions.unshift(op.inside)
-   if(regions.length>8)regions.pop()
-   insideFlash(pad,op.inside)
-  }
+  boundaryPage.last=mask
  }
  function changed(){
-  active()
+  button('undo').disabled=!doc.ops.length
+  button('redo').disabled=!redo.length
  }
  function commit(op,paint=true){
-  if(!op.inside&&!op.printAssist)boundaryPage=null
+  if(op.kind==='scene'||op.kind==='clear'||op.kind==='item'||op.kind==='select')boundaryPage=null
   if(paint){restores.delete(ctx);apply(ctx,op)}
+  trackMark(ctx,op)
   // Expand the artwork bounds only when a mark uses the extra paper.
   if(op.kind==='scene'||op.kind==='clear'||op.kind==='select'||op.kind==='item'){
    doc.contentW=doc.w;doc.contentH=doc.h
@@ -3700,7 +3839,10 @@ function createFreeDraw(){
   const tile=document.createElement('canvas')
   tile.width=o.art.w;tile.height=o.art.h
   const t=tile.getContext('2d',{willReadFrequently:true})
-  const previous=o.fills.length&&sprites.get(JSON.stringify([o.art,o.fills.slice(0,-1)]))
+  // A cached sprite only has pixels. Rebuild prior pattern fills to recover
+  // their regions when the child replaces a design on a sticker.
+  const previous=o.fills.length&&!o.fills.slice(0,-1).some(fill=>typeof fill[2]==='object')&&
+   sprites.get(JSON.stringify([o.art,o.fills.slice(0,-1)]))
   if(o.art.kind==='text'&&o.art.face&&o.art.style==='Outline'){
    // Repaint the glyph itself so its antialiased edge blends into the outline.
    drawLetters(t,o.art,...o.art.pts[0],o.fills)
@@ -3711,6 +3853,7 @@ function createFreeDraw(){
    apply(t,o.art)
    for(const [x,y,color] of o.fills)flood(t,x,y,color,stickerOutline(o))
   }
+  designAreas.delete(t)
   if(sprites.size>=20)sprites.delete(sprites.keys().next().value)
   sprites.set(key,tile)
   return tile
@@ -4280,7 +4423,8 @@ function createFreeDraw(){
   liveClip=false;liveRect=null;liveTrail=null
  }
  function startStroke(o){
-  if(o.design)activePrint={op:o,next:o.pts.length,queued:false}
+  if(o.design)activePrint={op:o,next:o.pts.length,queued:false,
+   local:o.mirror==='Off'&&o.inside?.k===1&&o.inside.x===0&&o.inside.y===0}
   if(mergedOp(o)&&o.effect!=='Hollow'){
    const p=o.blend||ribbonPalette(o.color)
    liveTrail={preview:o.blend||[p[0],p[2],p[4]]}
@@ -4288,7 +4432,7 @@ function createFreeDraw(){
   else if(usesTrail(o))liveTrail=makeTrail(o)
   if(o.effect==='Snake'&&liveTrail){liveTrail.snake=o;liveTrail.fixed=0}
   liveRect=pad.getBoundingClientRect()
-  if(o.inside){ctx.save();ctx.clip(insidePath(o.inside));liveClip=true}
+  if(o.inside&&!activePrint?.local){ctx.save();ctx.clip(insidePath(o.inside));liveClip=true}
  }
  function point(e){
   const r=liveRect||pad.getBoundingClientRect()
@@ -4361,9 +4505,8 @@ function createFreeDraw(){
   if(tool==='pen'&&effect==='Water')op.waterSeed=Math.floor(Math.random()*4294967296)
   if(tool==='pen'&&warps.has(effect))op.strength=strength
   if(tool==='pen'&&mixtures[effect])op.blend=mixtures[effect][mixIndex[effect]].slice(1)
-  if(tool==='pen'&&assisted()){
-   if(op.design)op.printAssist=true
-   lockStroke(op,p)
+  if(tool==='pen'&&!effect&&assisted()){
+   if(lockStroke(op,p)===false)return
   }
   if(tool==='stickers'&&stickers.has(stamp)){
    op.outline=true
@@ -4597,7 +4740,7 @@ function createFreeDraw(){
  function stop(){
   if(!session)return
   settleEffect();releaseStroke()
-  if(ctx){restores.delete(ctx);bookLayers.delete(ctx)}
+  if(ctx){restores.delete(ctx);bookLayers.delete(ctx);designAreas.delete(ctx)}
   lines.hidden=true
   lines.width=lines.height=1;deselect();resetView()
   redo=[];releaseBuffers()
@@ -4624,9 +4767,9 @@ function createFreeDraw(){
        c.save();if(op.inside)c.clip(insidePath(op.inside))
        printStroke(c,op,step,next);c.restore()
        step=next
-       if(step>=op.pts.length){index++;step=0}
+       if(step>=op.pts.length){trackMark(c,op);index++;step=0}
       }else if(mergedOp(op)){
-       mergePaint(c,d.ops,index,true);index++
+       mergePaint(c,d.ops,index,true);trackMark(c,op);index++
       }else if(usesTrail(op)){
        if(!step){
         trailBase=document.createElement('canvas')
@@ -4637,14 +4780,15 @@ function createFreeDraw(){
        c.drawImage(trailBase,0,0);c.save()
        if(op.inside)c.clip(insidePath(op.inside))
        drawTrail(c,op,makeTrail(op,step));c.restore()
-       if(step>=op.pts.length){index++;step=0;trailBase=null}
+       if(step>=op.pts.length){trackMark(c,op);index++;step=0;trailBase=null}
       }else if(op.kind==='pen'||op.kind==='erase'){
        for(let n=0;n<4&&step<op.pts.length;n++)segment(c,op,step++)
        if(step>=op.pts.length){
         if(op.launch)fireworkBurst(c,op,1)
+        trackMark(c,op)
         index++;step=0
        }
-      }else{if(op.kind==='item')rebuild(c,{...d,ops:d.ops.slice(0,index+1)});else apply(c,op);index++}
+      }else{if(op.kind==='item')rebuild(c,{...d,ops:d.ops.slice(0,index+1)});else{apply(c,op);trackMark(c,op)}index++}
       last=t
      }
     clock.requestAnimationFrame(tick)

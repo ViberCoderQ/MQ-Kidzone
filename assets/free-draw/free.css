@@ -157,7 +157,7 @@ img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 #studio .stay-inside[aria-pressed=true]{background:linear-gradient(#40cd6e,#048338 55%,#026032);box-shadow:inset 0 0 0 3px #adff99,0 0 7px #cdfd58}
 #studio .stay-inside span:first-child{font-size:20px}
 #art-work{position:relative}
-#studio canvas.inside-flash{position:absolute;pointer-events:none;z-index:1;background:none;box-shadow:none;border-radius:0;filter:drop-shadow(0 0 4px #0074ff);animation:inside-hint .55s ease-out forwards}
+#studio canvas.inside-flash{position:absolute;pointer-events:none;z-index:1;background:none;box-shadow:none;border-radius:0;animation:inside-hint .55s ease-out forwards}
 @keyframes inside-hint{from{opacity:.38}to{opacity:0}}
 @media(max-width:960px){#studio .stay-inside span:last-child{display:none}#studio .stay-inside{padding-inline:7px}}
 @media(max-width:510px){#freedraw:not(.editing-item) .draw-tray button[data-act=tools]{font-size:0;gap:0;min-width:36px;justify-content:center}#art-pens{gap:3px}#art-pens button{min-width:30px;height:32px}}

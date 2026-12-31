@@ -19,7 +19,7 @@ const FreeDraw = (() => {
             else fail();
           } catch { fail(); }
         };
-        frame.src = 'assets/free-draw/index.html?v=6';
+        frame.src = 'assets/free-draw/index.html?v=8';
       });
     }
     return loading;
