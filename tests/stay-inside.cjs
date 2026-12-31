@@ -54,3 +54,23 @@ assert.equal(sticker([0,0]),null)
 assert.equal(sticker([2,3]),false)
 assert(insidePoint(sticker([3,3]),[6,6]))
 console.log('Fields connected regions:',groups,'paper pixels:',points,'brush edges and closed sticker outline passed')
+const marineBoxes=new Function(source.slice(source.indexOf(' const floraBoxes='),source.indexOf(' const masksPrepared'))+';return floraBoxes')()
+for(const sheet of ['marineSimple','marineDetailed','farmSimple','farmDetailed']){
+ const img=PNG.sync.read(fs.readFileSync(__dirname+'/../assets/free-draw/stickers-'+sheet+'.png'))
+ for(const [idx,[l,t,r,b]] of marineBoxes[sheet].entries()){
+  const w=r-l+2,h=b-t+2,ink=new Uint8Array(w*h),white=[]
+  for(let y=t;y<b;y++)for(let x=l;x<r;x++){
+   const j=4*(y*img.width+x),i=(y-t+1)*w+x-l+1
+   if(img.data[j+3]<160)continue
+   if(img.data[j]<=160)ink[i]=1
+   else white.push(i)
+  }
+  const region=indexPaper(w,h,ink,null)
+  let open=0
+  for(const i of white)if(!region([i%w,Math.floor(i/w)]))open++
+  assert(white.length>20000, sheet+' missing colorable area '+idx)
+  // Allow isolated antialiasing pixels along the outside of the silhouette.
+  assert(open<5,sheet+' open outline '+idx)
+ }
+}
+console.log('All 36 marine and farm sticker regions checked against the original PNG sheets.')

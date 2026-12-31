@@ -1497,13 +1497,18 @@ function createFreeDraw(){
   trees:['Trees & Bushes',['Leafy tree','Bare tree','Tall fir','Small fir','Palm tree','Apple tree','Green bush','Flowering bush','Berry bush']],
   flowers:['Flowers & Plants',['Sunflower','Tulip','Daisy','Lavender','Rose','Hibiscus','Grass','Fern','Cactus']],
   animals:['Woodland Animals',['Rabbit','Squirrel','Chipmunk','Beaver','Groundhog','Porcupine','Bear','Deer','Moose']],
+  marine:['Marine Animals',['Jumping Dolphin','Sea Turtle','Humpback Whale','Octopus','Clownfish','Seahorse','Crab','Reef Shark','Sea Star']],
+  bugs:['Bugs',['Butterfly','Bumblebee','Ladybug','Dragonfly','Caterpillar','Grasshopper','Ant','Snail','Rhinoceros Beetle']],
+  birds:['Birds',['Owl','Parrot','Toucan','Hummingbird','Penguin','Flamingo','Cardinal','Peacock','Bald Eagle']],
+  safari:['Safari Animals',['Lion','Elephant','Giraffe','Zebra','Hippo','Rhino','Monkey','Cheetah','Meerkat']],
+  farm:['Farm Animals',['Cow','Horse','Pig','Sheep','Goat','Hen','Duck','Donkey','Chick']],
   houses:['Houses',['Cottage','Farmhouse','Modern House','Victorian','Log Cabin','Beach House','Adobe House','A-Frame','Castle']],
   weather:['Sky & Weather',['Sun','Cloud','Storm cloud','Lightning','Raindrop','Raindrops','Snowflake','Snowflakes','Tornado']],
   more:['More',['🌈','🌟','🦋','🐱','🦖','🍓','🌻','🦄','🚀','⚽','💖','🐳']]
  }
  let lastGroup='trees',stickerSize=18,stampSheet=null
  const stickers=new Map()
- for(const key of [...Object.keys(sheets),'animals','houses'])groups[key][1].forEach((name,i)=>stickers.set(name,{key,i}))
+ for(const key of [...Object.keys(sheets),'animals','marine','farm','safari','birds','bugs','houses'])groups[key][1].forEach((name,i)=>stickers.set(name,{key,i}))
  // Closed, layered paths keep every coloring region independent of the scene below.
  // Each house is built from closed white shapes. Draw foreground features last
  // so the scene and any wall seams cannot show through a door or window.
@@ -1732,8 +1737,23 @@ function createFreeDraw(){
   const sx=i%3*cell,sy=Math.floor(i/3)*cell
   c.drawImage(img,sx,sy+(small?130:0),cell,cell-(small?150:0),x-side/2,y-side*(small?.32:.5),side,side*(small?.64:1))
  }
- const floraSources={animalsSimple:'stickers-animalsSimple.png',animalsDetailed:'stickers-animalsDetailed.png',woodland:'stickers-woodland.png',botanical:'stickers-botanical.png'}
+ const floraSources={animalsSimple:'stickers-animalsSimple.png',animalsDetailed:'stickers-animalsDetailed.png',woodland:'stickers-woodland.png',botanical:'stickers-botanical.png',
+  marineSimple:'stickers-marineSimple.png',marineDetailed:'stickers-marineDetailed.png',
+  bugsSimple:'stickers-bugsSimple.png',bugsDetailed:'stickers-bugsDetailed.png',
+  birdsSimple:'stickers-birdsSimple.png',birdsDetailed:'stickers-birdsDetailed.png',
+  safariSimple:'stickers-safariSimple.png',safariDetailed:'stickers-safariDetailed.png',
+  farmSimple:'stickers-farmSimple.png',farmDetailed:'stickers-farmDetailed.png'}
  const floraBoxes={
+  bugsSimple:[[36,61,418,398],[457,68,795,394],[854,91,1206,383],[26,468,418,805],[425,486,801,774],[836,467,1231,775],[35,899,401,1210],[439,890,793,1206],[846,849,1211,1230]],
+  bugsDetailed:[[11,58,401,359],[452,43,811,380],[860,112,1228,370],[6,464,412,798],[427,475,807,756],[841,465,1243,777],[22,895,411,1210],[434,912,817,1182],[865,836,1223,1233]],
+  birdsSimple:[[77,39,366,399],[452,43,799,394],[848,59,1217,391],[42,465,398,797],[467,453,773,803],[900,429,1168,819],[33,862,376,1221],[421,857,803,1230],[823,857,1241,1221]],
+  birdsDetailed:[[89,17,338,399],[437,15,802,401],[884,44,1232,388],[41,438,391,812],[496,437,756,819],[906,425,1161,818],[32,859,369,1238],[427,859,824,1240],[838,853,1249,1210]],
+  safariSimple:[[50,28,400,416],[430,53,816,414],[898,5,1199,419],[28,438,410,826],[436,450,793,822],[820,464,1249,821],[49,865,388,1246],[420,863,831,1244],[915,850,1196,1244]],
+  safariDetailed:[[18,6,380,411],[409,10,889,410],[895,0,1202,419],[4,419,408,811],[409,430,780,809],[798,448,1254,797],[11,831,368,1241],[382,825,826,1240],[857,818,1145,1243]],
+  farmSimple:[[19,15,413,406],[439,7,821,406],[851,69,1228,402],[18,437,387,817],[444,423,792,822],[876,436,1230,823],[37,857,372,1246],[435,829,811,1247],[883,859,1178,1241]],
+  farmDetailed:[[7,7,421,399],[428,0,833,401],[852,72,1248,396],[13,428,411,815],[449,421,817,818],[872,426,1214,818],[16,848,394,1247],[422,819,818,1249],[914,872,1209,1247]],
+  marineSimple:[[19,33,415,407],[422,80,812,379],[842,46,1240,395],[18,451,396,814],[425,476,828,790],[913,426,1170,835],[15,890,402,1229],[420,902,833,1201],[854,875,1238,1222]],
+  marineDetailed:[[2,8,418,408],[419,90,834,379],[840,10,1253,398],[6,437,416,823],[420,475,827,760],[924,418,1161,830],[2,875,411,1227],[412,906,835,1169],[849,858,1243,1220]],
   animalsSimple:[[82,7,318,411],[461,53,800,409],[843,128,1232,393],[37,474,400,814],[490,451,733,808],[838,477,1234,803],[26,902,402,1239],[464,849,772,1244],[822,841,1223,1247]],
   animalsDetailed:[[87,7,330,395],[456,54,791,386],[837,118,1242,368],[27,468,420,803],[507,425,734,806],[832,454,1243,787],[8,885,384,1238],[443,838,778,1243],[831,833,1250,1248]],
   woodland:[[3,8,432,419],[445,7,847,416],[877,2,1234,424],[71,529,324,826],[378,431,803,843],[808,438,1251,841],[5,895,401,1245],[402,864,814,1252],[818,873,1249,1244]],
@@ -1778,6 +1798,16 @@ function createFreeDraw(){
   tile.width=w;tile.height=h
   const c=tile.getContext('2d',{willReadFrequently:true})
   c.drawImage(background(sheet),l,t,w,h,0,0,w,h)
+  if(/^(marine|farm|safari|birds|bugs)/.test(sheet)){
+   // Normalize the sprite once so paper grain cannot split a bucket fill.
+   // Keep the transparent space between fins and tentacles clear.
+   const pixels=c.getImageData(0,0,w,h),rgba=pixels.data
+   for(let j=0;j<rgba.length;j+=4){
+    rgba[j+3]=rgba[j+3]<160?0:255
+    rgba[j]=rgba[j+1]=rgba[j+2]=rgba[j]>160?255:0
+   }
+   c.putImageData(pixels,0,0)
+  }
   if(masksPrepared){floraTiles.set(id,tile);return tile}
   const pixels=c.getImageData(0,0,w,h)
   floraMask(pixels.data,w,h,sheet,index);c.putImageData(pixels,0,0)
@@ -1791,7 +1821,13 @@ function createFreeDraw(){
   c.drawImage(tile,x-w/2,y-h/2,w,h)
  }
 
- const floraFor={animals:'animalsDetailed',trees:'woodland',flowers:'botanical'}
+ const floraFor={animals:'animalsDetailed',marine:'marineDetailed',farm:'farmDetailed',bugs:'bugsDetailed',birds:'birdsDetailed',safari:'safariDetailed',trees:'woodland',flowers:'botanical'}
+ const simpleSheets={animals:'animalsSimple',marine:'marineSimple',farm:'farmSimple',bugs:'bugsSimple',birds:'birdsSimple',safari:'safariSimple'}
+ const animalIcons={bugs:'🐞',birds:'🐦',safari:'🦁',marine:'🐬',farm:'🐮'}
+ const bugSizes=[.52,.4,.4,.5,.46,.5,.36,.46,.46]
+ const birdSizes=[.55,.55,.55,.36,.6,.8,.42,.85,.9]
+ const safariSizes=[.8,1,1,.85,.85,.95,.55,.75,.42]
+ const farmSizes=[.95,.95,.68,.7,.7,.53,.5,.85,.38]
  function stickerPicker(key){
   lastGroup=key
   menu('Stickers')
@@ -1799,7 +1835,7 @@ function createFreeDraw(){
   move.id='move-item'
   move.setAttribute('aria-pressed',String(tool==='moveItem'))
   const style=data.stickerStyle==='Detailed'?'Detailed':'Simple'
-  const sheet=style==='Detailed'?floraFor[key]:key==='animals'?'animalsSimple':null
+  const sheet=style==='Detailed'?floraFor[key]:simpleSheets[key]||null
   if(floraFor[key]){
    const toggle=options()
    toggle.classList.add('sticker-style')
@@ -1817,7 +1853,14 @@ function createFreeDraw(){
   }
   const tabs=options()
   tabs.classList.add('sticker-tabs')
-  for(const [id,[title]] of Object.entries(groups))make(title,()=>stickerPicker(id),tabs,id===key?'primary':'')
+  for(const [id,[title]] of Object.entries(groups)){
+   const tab=make(title,()=>stickerPicker(id),tabs,id===key?'primary':'')
+   if(animalIcons[id]){
+    tab.setAttribute('aria-label',title)
+    tab.prepend(animalIcons[id]+' ')
+    if(session.voice)tab.append(session.voice(title))
+   }
+  }
   const grid=options()
   grid.classList.add('sticker-grid')
 
@@ -1827,6 +1870,10 @@ function createFreeDraw(){
    const pic=document.createElement('canvas')
    pic.width=pic.height=144;pic.setAttribute('aria-hidden','true')
    b.prepend(pic)
+   if(animalIcons[key]&&session.voice){
+    b.setAttribute('aria-label',name)
+    b.append(session.voice(name))
+   }
    if(!sheet){outlineSticker(pic.getContext('2d'),name,72,72,144);return}
    const image=background(sheet)
    const paint=()=>{drawFlora(pic.getContext('2d'),name,sheet,72,72,144);b.disabled=false}
@@ -1837,7 +1884,26 @@ function createFreeDraw(){
  }
  const backgrounds={
   Forest:'scene-Forest.png',Fields:'scene-Fields.png',Mountains:'scene-Mountains.png',
-  Beach:'scene-Beach.png',Space:'scene-Space.png'
+  Beach:'scene-Beach.png',Space:'scene-Space.png',
+  Underwater:'scene-Underwater.png',
+  Castle:'scene-Castle.png',
+  Desert:'scene-Desert.png',
+  City:'scene-City.png',
+  Dinosaurs:'scene-Dinosaurs.png',
+  Winter:'scene-Winter.png'
+ }
+ const sceneThumbs={
+  Forest:'scene-thumb-Forest.png',
+  Fields:'scene-thumb-Fields.png',
+  Mountains:'scene-thumb-Mountains.png',
+  Beach:'scene-thumb-Beach.png',
+  Space:'scene-thumb-Space.png',
+  Underwater:'scene-thumb-Underwater.png',
+  Castle:'scene-thumb-Castle.png',
+  Desert:'scene-thumb-Desert.png',
+  City:'scene-thumb-City.png',
+  Dinosaurs:'scene-thumb-Dinosaurs.png',
+  Winter:'scene-thumb-Winter.png'
  }
  const images=new Map()
  function background(name){
@@ -1869,19 +1935,35 @@ function createFreeDraw(){
   box.classList.add('scene-grid')
   for(const name of [...Object.keys(backgrounds),'Blank']){
    const set=()=>{close();commit({kind:'scene',name,illustrated:true});choose('pen')}
-   const card=make(name,()=>{
+   const select=()=>{
+    if(!card.isConnected||!panel.contains(card))return
     if(!pageOps(doc.ops).length)return set()
     menu('Replace the page?');make('Cancel',close);make('Replace',set,panel,'primary')
+   }
+   const card=make(name,()=>{
+    if(name==='Blank')return select()
+    // Decode only the chosen full-size scene. Keep the page intact if it fails.
+    const full=background(name)
+    if(full.naturalWidth)return select()
+    card.disabled=true
+    const finish=()=>{
+     full.removeEventListener('load',finish)
+     full.removeEventListener('error',finish)
+     card.disabled=false
+     if(full.naturalWidth)return select()
+     images.delete(name)
+     if(panel.contains(card))note('Could not load this scene. Tap to retry.')
+    }
+    if(full.complete)return finish()
+    full.addEventListener('load',finish)
+    full.addEventListener('error',finish)
    },box)
    if(name==='Blank')card.prepend(document.createElement('span'))
    else{
-    const img=background(name)
+    const img=new Image()
     img.alt=''
+    img.src=sceneThumbs[name]
     card.prepend(img)
-    if(!img.naturalWidth){
-     card.disabled=true
-     img.onload=()=>{card.disabled=false}
-    }
    }
   }
  }
@@ -5079,7 +5161,7 @@ function createFreeDraw(){
    op.outline=true
    const {key,i}=stickers.get(stamp)
    if(stampSheet)op.flora=stampSheet
-   const factor=key==='houses'?1.25:key==='animals'?(i<6?.55:.95):key==='trees'?(i<6?1:.62):key==='weather'&&[1,2,5,7,8].includes(i)?.7:.46
+   const factor=key==='bugs'?bugSizes[i]:key==='birds'?birdSizes[i]:key==='safari'?safariSizes[i]:key==='farm'?farmSizes[i]:key==='houses'?1.25:key==='marine'?([0,2,7].includes(i)?.95:.65):key==='animals'?(i<6?.55:.95):key==='trees'?(i<6?1:.62):key==='weather'&&[1,2,5,7,8].includes(i)?.7:.46
    op.fontSize=Math.min(doc.w,doc.h)*factor*(.07+stickerSize*.016)
   }
   if(tool==='stickers'||tool==='text')return newItem(op)

@@ -39,6 +39,18 @@ async function test(){
   finish:ok=>{saved=ok}}
  w.drawingEditor.start(options)
  await wait()
+ for(const name of ['Underwater','Castle','Desert','City','Dinosaurs','Winter']){
+  d.querySelector('[data-act=scenes]').click()
+  const cards=[...d.querySelectorAll('.scene-grid button')]
+  assert.equal(cards.length,12)
+  const card=cards.find(el=>el.textContent===name)
+  assert.equal(card.querySelector('img').getAttribute('src'),'scene-thumb-'+name+'.png')
+  card.click()
+  assert.equal(page.ops.at(-1).name,name)
+  assert(page.ops.at(-1).illustrated)
+  d.querySelector('[data-act=undo]').click()
+  assert.equal(page.ops.length,0)
+ }
  d.querySelector('[data-act=scenes]').click()
  const fields=[...d.querySelectorAll('.scene-grid button')].find(el=>el.textContent==='Fields')
  assert(fields)

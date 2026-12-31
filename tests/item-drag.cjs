@@ -66,5 +66,28 @@ async function test(){
  assert.equal(moved.pts[0][0],560);assert.equal(moved.pts[0][1],340)
  assert(saveCount<FILLER,'finalize must not replay every prior mark ('+saveCount+' save() calls for '+FILLER+' filler ops)')
  console.log('Sticker drag finalize stayed incremental ('+saveCount+' save() calls, well under the '+FILLER+' filler ops).')
+ const animals={
+  marine:['Jumping Dolphin','Sea Turtle','Humpback Whale','Octopus','Clownfish','Seahorse','Crab','Reef Shark','Sea Star'],
+  bugs:['Butterfly','Bumblebee','Ladybug','Dragonfly','Caterpillar','Grasshopper','Ant','Snail','Rhinoceros Beetle'],
+  birds:['Owl','Parrot','Toucan','Hummingbird','Penguin','Flamingo','Cardinal','Peacock','Bald Eagle'],
+  safari:['Lion','Elephant','Giraffe','Zebra','Hippo','Rhino','Monkey','Cheetah','Meerkat'],
+  farm:['Cow','Horse','Pig','Sheep','Goat','Hen','Duck','Donkey','Chick']
+ }
+ for(const [group,labels] of Object.entries(animals))for(const style of ['Simple','Detailed']){
+  for(const label of labels){
+   act('stickers')
+   click(group[0].toUpperCase()+group.slice(1)+(['bugs','birds'].includes(group)?'':' Animals'))
+   click(style)
+   assert.equal(d.querySelectorAll('.sticker-grid canvas').length,9)
+   click(label)
+   down(400,250);up(400,250)
+   const item=page.ops.at(-1)
+   assert.equal(item.art.label,label)
+   assert.equal(item.art.flora,group+style)
+   assert.equal(item.art.outline,true)
+  }
+ }
+ assert(page.ops.some(op=>op.art?.flora==='marineSimple'&&op.label==='Jumping Dolphin'))
+ console.log('All 90 bug, bird, safari, farm and marine stickers placed with the selected style.')
 }
 test().catch(err=>{console.error(err);process.exitCode=1})
