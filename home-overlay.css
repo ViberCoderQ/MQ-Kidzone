@@ -23,6 +23,11 @@
   background: transparent url('assets/chores/audio-button.png') center / contain no-repeat;
   filter: drop-shadow(0 2px 2px #05133d66);
 }
+/* Keep the corner speakers easy to tap when the banner is small. */
+#home-screen.kz-art-home .home-speaker:is([data-speak="chores"],[data-speak="store"])::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%); width: max(100%, 32px); height: max(100%, 32px);
+}
 #home-screen.kz-art-home #section-grid :is(.soon-badge,.tile-count) { display: none; }
 #home-screen.kz-art-home :is(#home-parent-settings,#all-kids-open) {
   border-radius: 50%; background: transparent url('icons/home-buttons/settings.png') center / contain no-repeat;
@@ -68,13 +73,8 @@
   display: none !important;
 }
 
-/* Icon row: Games, Coloring, Reading, Math, Puzzles, Music -- six glossy button sprites, each
-   ~1327x1185 (~1.12:1). My Chores / Rewards Store -- two wide pill sprites inside the wooden
-   sign, each ~2172x724 (~3:1). Each group shares one aspect-ratio (locks true proportions on
-   any screen, so it never needs a letterboxed/cropped shared container -- same idea as
-   chores-redesign.css's independently-sized sign/banner/pills), but gets its own
-   position/size vars from the Button Layout Tool. Defaults are eyeballed, not pixel-measured --
-   nudge with the tool (Grown-ups > Home Screen Buttons) if they feel off. */
+/* The six activity tiles retain the original icon proportions. The two
+   pills use the width and height calculated from the visible wood. */
 #home-screen.kz-art-home #section-grid > button[data-section="games"],
 #home-screen.kz-art-home #section-grid > button[data-section="coloring"],
 #home-screen.kz-art-home #section-grid > button[data-section="reading"],
@@ -85,6 +85,8 @@
 }
 #home-screen.kz-art-home #section-grid > button[data-section="chores"],
 #home-screen.kz-art-home #section-grid > button[data-section="store"] {
+  /* The two inline dimensions follow the wooden panel on each device. */
+  background-size: 100% 100%;
   aspect-ratio: 2172 / 724;
 }
 #home-screen.kz-art-home #section-grid > button[data-section="games"] {

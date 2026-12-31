@@ -194,33 +194,47 @@
     settings: document.getElementById('home-parent-settings'),
     logo: home.querySelector('.home-logo'),
   };
-  // The canvas stretches the sign band across the viewport. Map its inner
-  // gold border from the 1670 x 942 artwork into that same band.
+  // Keep the sign and both controls in one 4:3 coordinate system.
   function signGeometry(W,H,x,y,w,h){
-   const unit=Math.min(W*.80,h*1.48)
-   const end=Math.min(H-Math.min(unit*.045,h*.03),y+h)
-   const base=end-unit*.265
-   const left=Math.max(W*184/1670,x),right=Math.min(W*1486/1670,x+w)
-   const top=end-unit*(.955-696/942),bottom=end-unit*(.955-864/942)
-   return {unit,end,base,left,right,top,bottom}
+   // Stop the sign growing vertically on wide screens. Ease the bottom
+   // margin down from tablet to laptop while respecting the safe area.
+   const wide = Math.max(0, Math.min(1, (w / h - 1.5) / .25))
+   const width = Math.min(W, w / .91, h * (1.85 - .25 * wide))
+   const unit = width * .75
+   const end = Math.min(H - unit * (.045 - .025 * wide), y + h)
+   // The wood between the gold rails runs from y=696 to 864 in the 1670 x 942 scene.
+   return {width,unit,end,base:end-unit*.265,center:end-unit*(.955-780/942)}
   }
-  // Fit the full 3:1 sprites, including the clipboard and the speaker.
-  // Keep saved layout adjustments inside each half of the wooden panel.
-  function fitPill(frame,id,dx=0,dy=0,scale=1){
-   const {left,right,top,bottom}=frame
-   const wood=right-left,height=bottom-top
-   const width=Math.min(wood*.45,height*2.4)
-   const size=Math.min(width*scale,wood*.46,height*2.58)
-   // Center the colored faces, allowing for the different transparent margins.
-   const chores=id==='chores',pixel=size/2172
-   const gap=(wood-(2088+2117)*pixel)/3
-   const origin=chores?left+gap-28*pixel:right-gap-2139*pixel
-   const start=chores?left:(left+right)/2
-   const inset=wood*.008
-   const x=Math.max(start+inset,Math.min(start+wood*.5-inset-size,origin+dx))
-   const center=(top+bottom)/2-(chores?392:372)*pixel
-   const y=Math.max(top+height*.06,Math.min(bottom-height*.06-size/3,center+dy))
-   return [x,y,size,size/3]
+  // Each half of the wood holds a complete pill and its audio control.
+  // Leave the scenery unchanged when a wider screen has space for separate audio.
+  function bannerControls(W,H,frame,id,dx,dy,scale){
+   const height=frame.unit*168/942
+   const lane=W*(1486-184)/1670/2
+   const start=id==='chores'?W/2-lane:W/2
+   const pad=lane*.025
+   const room=lane-2*pad
+   const audio=Math.min(62,Math.max(30,height*.44))
+   // Preserve the existing pill dimensions on rotation. On phones the
+   // speaker overlays the corner, so center the pill alone in its lane.
+   const phone=Math.min(W,H)<=500
+   const target=height*.92
+   const audioSpace=room>=target*3.25+audio+height*.07?audio+height*.07:0
+   const separate=!phone && audioSpace>0
+   const extra=separate?audioSpace:0
+   const ratio=Math.min(3.7,(room-audioSpace)/target)
+   const h=Math.min(target*scale,height*.94,(room-extra)/ratio)
+   const width=h*ratio
+   const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
+   const left=start+clamp((lane-width-extra)/2+dx,pad,lane-pad-width-extra)
+   // Match the colored faces despite the clipboard rising above the blue pill.
+   const offset=(id==='chores'?-10:10)*h/724
+   const travel=Math.max(0,(height-h)/2-height*.02)
+   const top=frame.center-h/2+clamp(offset+dy,-travel,travel)
+   const size=separate?audio:Math.min(62,h*.39)
+   const speaker=separate
+     ?[left+width+height*.07,top+(h-size)/2,size,size]
+     :[left+width*(phone?.965:.954)-size,top+(phone?h*.018:0),size,size]
+   return {button:[left,top,width,h],speaker}
   }
   // Interpolate between phone, tablet and desktop proportions.
   function homePhotoScale(w,h){
@@ -246,8 +260,6 @@
    boxes.dashboard=[x+.98*w-2*tool,top,tool,tool*.8]
    const frame=signGeometry(W,H,x,y,w,h)
    const {base}=frame
-   boxes.chores=fitPill(frame,'chores')
-   boxes.store=fitPill(frame,'store')
    const cols=tall?2:portrait?3:6,rows=6/cols
    const zoneBottom=base-.008*h
    const zoneTop=portrait?y+h*(tall?.287:.32):y+h*.34
@@ -265,7 +277,7 @@
    const logoHeight=Math.min(reference*homePhotoScale(w,h)*photoPct/36,available,sideRoom/1.04)
    const photoTop=logoTop+Math.max(0,(reference-logoHeight)/2)
    boxes.logo=[mid-logoHeight*.52,photoTop,logoHeight*1.04,logoHeight]
-   return boxes
+   return {boxes,frame}
   }
   // Keep every horizontal band at full width. Enlarging the outer 4.5% of
   // the image separately smears the trees and rocks on landscape phones.
@@ -325,32 +337,34 @@
     if (redraw) scenery(W, H, x, y, width, height);
     const defaults = currentDefaults();
     const photoPct = Number(controls.logo.dataset.photoPct) || 36;
-    const boxes = layout(W, H, x, y, width, height, photoPct);
+    const {boxes,frame} = layout(W, H, x, y, width, height, photoPct);
+    for (const id of ['chores','store']) {
+      const base = defaults[id], saved = state[id];
+      const {button,speaker} = bannerControls(W,H,frame,id,
+        width*(saved.x-base.x)/100,height*(saved.y-base.y)/100,saved.w/base.w);
+      const el = grid.querySelector('[data-section="' + id + '"]');
+      const audio = grid.querySelector('[data-speak="' + id + '"]');
+      if (el) place(el, ...button);
+      if (audio) place(audio, ...speaker);
+    }
     for (const [id, rect] of Object.entries(boxes)) {
       const el = controls[id] || grid.querySelector('[data-section="' + id + '"]');
       if (!el) continue;
       const key = ({ banner: 'profile-banner', dashboard: 'all-kids' })[id] || id;
       let [left, top, w, h] = rect;
-      const pill = id === 'chores' || id === 'store';
       if (state[key]) {
         const base = defaults[key], saved = state[key];
-        const dx = width * (saved.x - base.x) / 100;
-        const dy = height * (saved.y - base.y) / 100;
+        left += width * (saved.x - base.x) / 100;
+        top += height * (saved.y - base.y) / 100;
         const ratio = saved.w / base.w;
-        if (pill && (dx || dy || ratio !== 1)) {
-          [left, top, w, h] = fitPill(signGeometry(W,H,x,y,width,height), id, dx, dy, ratio);
-        } else {
-          left += dx;
-          top += dy;
-          w *= ratio;
-          h *= ratio;
-        }
+        w *= ratio;
+        h *= ratio;
       }
       place(el, left, top, w, h);
       const speaker = grid.querySelector('[data-speak="' + id + '"]');
       if (!speaker) continue;
-      const size = Math.min(62, h * .56, Math.max(34, h * (pill ? .42 : .29)));
-      place(speaker, left + w * (pill ? .95 : .965) - size, top + h * .018, size, size);
+      const size = Math.min(62, h * .56, Math.max(34, h * .29));
+      place(speaker, left + w * .965 - size, top + h * .018, size, size);
     }
     fitBannerText(document.getElementById('home-profile-chip'), .5);
   }
