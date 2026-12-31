@@ -1,11 +1,20 @@
 /* Reserve the sign-in layout while the ABC artwork loads, including before JS runs. */
-#profile-screen.woodland-loading{background:#52bafa}
+/* Paint behind the phone's cutout and home indicator. Only the keyboard
+   and its touch targets belong inside the safe-area padding. */
+#profile-screen.woodland-loading,#profile-screen.woodland-ready{
+  width:100%;height:100dvh;overflow:hidden;overflow:clip;
+  background-color:#52bafa;
+  background-image:url(assets/woodland-wide.png);
+  background-position:center;
+  background-size:100% 100%;
+  background-repeat:no-repeat;
+  background-origin:border-box;
+}
 #profile-screen.woodland-loading .signin-inner{visibility:hidden}
 #profile-screen .wood-top{display:contents}
-#profile-screen:not(.woodland-ready) :is(.wide-meadow,.wood-art,.wood-surface){display:none}
+#profile-screen:not(.woodland-ready) :is(.wood-art,.wood-surface){display:none}
 #profile-screen .install-hint{align-self:center;flex:none;margin:0 .5rem .5rem}
 #profile-screen.woodland-ready{
-  overflow:hidden;background:#52bafa;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
 }
 #profile-screen.woodland-ready .wood-surface{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -19,7 +28,6 @@
 #hello-overlay .hello-text{font:inherit;color:inherit}
 #hello-overlay .hello-wave{display:none}
 #profile-screen.woodland-ready .signin-inner{position:relative;min-height:0;padding:0;display:block;max-width:none;margin:0}
-#profile-screen.woodland-ready .wide-meadow{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
 #profile-screen.woodland-ready .wood-art{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 #profile-screen.woodland-ready .wood-top,#profile-screen.woodland-ready .abc-keyboard,#profile-screen.woodland-ready .abc-row{display:contents}
 #profile-screen.woodland-ready .app-title,#profile-screen.woodland-ready .signin-prompt-text{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}

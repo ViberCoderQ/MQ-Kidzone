@@ -5,14 +5,25 @@ const { JSDOM } = require(require.resolve('jsdom', { paths: [__dirname, __dirnam
 const read = file => fs.readFileSync(__dirname + '/../' + file, 'utf8');
 const w = new JSDOM(read('index.html'), {runScripts:'outside-only'}).window;
 const d = w.document, get = id => d.getElementById(id), home = get('home-screen');
-let W = 1024, H = 768, inset = 0, resize, route, speech, drawCount = 0;
+let W = 0, H = 0, inset = 0, resize, route, speech, drawCount = 0;
 Object.defineProperties(home,{clientWidth:{get:()=>W},clientHeight:{get:()=>H}});
-get('home-safe').getBoundingClientRect = () => ({x:inset,y:0,width:W-inset*2,height:H-inset/2});
+let topInset=0,bottomInset=null;
+Object.defineProperties(get('home-safe'),{
+  offsetLeft:{get:()=>inset},offsetTop:{get:()=>topInset},
+  clientWidth:{get:()=>W-2*inset},clientHeight:{get:()=>H-topInset-(bottomInset??inset/2)}
+});
+// Simulate the viewport still reporting the previous landscape scroll offset.
+get('home-safe').getBoundingClientRect = () => ({x:inset-480,y:0,width:W-inset*2,height:H-inset/2});
 let sign;
 get('home-meadow').getContext = () => ({
-  drawImage(img,sx,sy,sw,sh,...dest){ drawCount++; if(sx>0 && sw>1000 && sy>600 && sh>200) sign=dest; }, createLinearGradient:()=>({addColorStop(){}}), save(){}, restore(){}, fillRect(){}
+  drawImage(img,sx,sy,sw,sh,...dest){
+    drawCount++;
+    if(W>=H){assert.equal(sx,0);assert.equal(sw,img.naturalWidth);assert.equal(dest[2],W);}
+    if(sy>600 && sh>200)sign=dest;
+  }, createLinearGradient:()=>({addColorStop(){}}), save(){}, restore(){}, fillRect(){}
 });
 Object.assign(w, {
+  requestAnimationFrame:fn=>{queueMicrotask(fn);return 1;},
   ResizeObserver: class { constructor(cb){ resize=cb; } observe(){} },
   Image: class { naturalWidth=1670; naturalHeight=942; },
   Voice: {speak: text => {speech=text;}},
@@ -44,7 +55,7 @@ async function run(){
   assert.equal(home.querySelectorAll('.home-speaker').length,8);
   for ([W,H,inset] of [[1024,768,0],[768,1024,0],[1194,834,0],[834,1194,0],[390,844,0],[844,390,47],[375,667,0],[667,375,0],[1366,768,0],[1920,1080,0],[2560,1080,0]]){
     drawCount=0;resize();
-    assert.equal(drawCount,W<H?8:9);
+    assert.equal(drawCount,W<H?4:3);
     const controls=home.querySelectorAll('[data-section],.home-speaker,#home-profile-banner,#home-parent-settings,#all-kids-open,.home-logo');
     assert.equal(controls.length,20);
     for(const el of controls){
@@ -60,11 +71,16 @@ async function run(){
     assert(Math.abs(top+392*px-center)<1);
     assert(Math.abs(storeTop+372*px-center)<1);
     const gap=right+22*px-(left+2116*px);
-    const edge=sw*(184/1670-.045)/.91;
+    const edge=sw*184/1670;
     assert(gap>0 && Math.abs(left+28*px-sx-edge-gap)<1);
     assert(Math.abs(sx+sw-edge-right-2139*px-gap)<1);
     for(const id of ["chores","store"]){
       const [x,y,a,b]=rect(tile(id));
+      const railTop=sy+sh*(696/942-.69)/.265;
+      const railBottom=sy+sh*(864/942-.69)/.265;
+      const clearance=(railBottom-railTop)*.05;
+      assert(y>=railTop+clearance && y+b<=railBottom-clearance, id+' crosses the rail padding');
+      assert(x>sx+edge && x+a<sx+sw-edge);
       const [l,t,u,v]=rect(home.querySelector("[data-speak="+id+"]"));
       assert(l>=x && t>=y && l+u<=x+a && t+v<=y+b);
     }
@@ -74,6 +90,22 @@ async function run(){
     const rows=new Set([...home.querySelectorAll('[data-section]')].filter(b=>!['chores','store'].includes(b.dataset.section)).map(b=>b.style.top));
     assert.equal(rows.size,W/H<.6?3:W/H<1.12?2:1);
   }
+  for([W,H,inset,topInset,bottomInset] of [[393,852,0,59,34],[852,393,59,0,21],[393,852,0,59,34],[844,390,47,0,21]]){
+    home.scrollLeft=480;home.scrollTop=12;
+    w.dispatchEvent(new w.Event('pageshow'));
+    await Promise.resolve();
+    assert.equal(home.scrollLeft,0);assert.equal(home.scrollTop,0);
+    assert.equal(get('home-meadow').width,W);
+    assert.equal(get('home-meadow').height,H);
+    for(const el of home.querySelectorAll('[data-section],.home-speaker,.home-logo,#home-profile-banner,#home-parent-settings,#all-kids-open')){
+      const [x,y,a,b]=rect(el);
+      assert(x>=inset&&y>=topInset&&x+a<=W-inset+.01&&y+b<=H-bottomInset+.01,el.outerHTML);
+    }
+    const [x,,a]=rect(tile('games')),[right,,b]=rect(tile('music'));
+    assert(Math.abs(x+a/2+right+b/2-W)<.01);
+    drawCount=0;resize();assert.equal(drawCount,0);
+  }
+  topInset=0;bottomInset=null;
   const logo=home.querySelector('.home-logo');
   w.eval(app.slice(app.indexOf('  const homeLogoImg ='),app.indexOf('  function applyHomePhotoUrl')) + '\nwindow.applySize=applyHomePhotoSize;');
   for ([W,H,inset] of [[1024,768,0],[768,1024,0],[1366,768,0],[844,390,47],[390,844,0],[2560,1080,0]]) {

@@ -3,6 +3,13 @@
 Read `HANDOFF.md` first, then `docs/ARCHITECTURE.md` and `docs/DATA.md`.
 
 ## Ground rules
+- Save generated images and design mockups, including interactive HTML previews, in
+  `../Generated Images/` (the workspace's `Generated Images` folder). Link to the file there.
+- **Keep the device prototype in sync with every app fix.** Update
+  `../Kid-Zone-Prototype/` in the same task, refresh the preview in
+  `../Generated Images/` and the prototype ZIP, and verify the affected screen
+  or behavior. Link the updated preview when reporting the fix. If the prototype
+  cannot simulate a change, explain what still needs testing in the app.
 - **No build step, no frameworks, no npm runtime dependencies.** Plain ES2020 JavaScript in
   classic `<script>` tags. The family deploys by dragging the folder onto Netlify, so the folder
   must work as-is. Node is only for `serve.js` and the Playwright tests.

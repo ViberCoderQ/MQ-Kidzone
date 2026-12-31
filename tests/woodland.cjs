@@ -57,9 +57,16 @@ assert(loading());
 artWidth = 1448;
 art.dispatchEvent(new w.Event('load'));
 assert(ready() && !loading());
+const styles=d.createElement('style');
+styles.textContent=read('woodland.css');
+d.head.append(styles);
+assert.equal(w.getComputedStyle(screen).backgroundOrigin,'border-box');
+assert(!box.querySelector('.wide-meadow'));
 const keys = Array.from(box.querySelectorAll('.abc-key'));
 assert.equal(keys.length, 28);
-for ([width, height] of [[1024,768],[900,800],[480,380],[390,844],[768,1024],[1194,834],[834,1194],[1366,1024],[1024,1366],[1366,768],[1920,1080],[2560,1080],[844,390],[375,667],[667,375]]) {
+// Include the usable keyboard area after iPhone insets, in both orientations.
+const phoneAreas=[[390,844-47-34],[844-2*47,390-21],[393,852-59-34],[852-2*59,393-21]];
+for ([width, height] of [[1024,768],[900,800],[480,380],[390,844],[768,1024],[1194,834],[834,1194],[1366,1024],[1024,1366],[1366,768],[1920,1080],[2560,1080],[844,390],[375,667],[667,375],...phoneAreas]) {
   resize();
   for (const el of [...keys, get('parent-entry-btn'), get('signin-name'), box.querySelector('.voice-btn')]) {
     const [x,y,a,b] = ['left','top','width','height'].map(k => parseFloat(el.style[k]));
@@ -100,4 +107,4 @@ profiles = [];
 w.refresh();
 assert(!ready() && !get('parent-entry-btn').style.left);
 w.close();
-console.log('Woodland controls, 15 layouts, setup states, voice, retry, PIN guard, shared names and sign-in passed.');
+console.log('Woodland controls, 19 layouts, setup states, voice, retry, PIN guard, shared names and sign-in passed.');

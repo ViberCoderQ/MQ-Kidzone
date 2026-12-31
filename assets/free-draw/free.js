@@ -717,6 +717,7 @@ function extraStroke(c,o,i){
  const n=Math.min(100,Math.ceil(length/s*14))
  switch(penEffects[o.effect]||o.medium){
   case 'Spray Paint':c.globalAlpha=.67;dust(1.45,12+n*2,.085,o.color);break
+  // Keep the segment renderer for drawings saved before continuous ink.
   case 'Highlighters':line(1.45,.35,o.color,i?'butt':'square');break
   case 'Chalk':line(.92,.32);c.globalAlpha=.6;dust(.64,8+n,.095,o.color);break
   case 'Watercolors':
@@ -798,6 +799,11 @@ function createFreeDraw(){
    b.setAttribute('aria-pressed',String(id===tool||id==='stickers'&&tool==='moveItem'||id==='effects'&&mirror!=='Off'||id==='colors'&&tool==='match'))
   }
   button('undo').disabled=!doc?.ops.length;button('redo').disabled=!redo.length
+  const filling=tool==='fill'
+  button('size').hidden=filling&&!selected
+  button('fill').hidden=!design
+  button('fill').setAttribute('aria-pressed',String(filling))
+  if(!design&&filling!==(tray.dataset.type==='Fill'))paintTray()
   updateSize()
  }
  function choose(next,tip){
@@ -864,6 +870,16 @@ function createFreeDraw(){
   })
  }
  function toolPicture(b,name,c,preview=false){
+   if(name==='Fill'){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 100 123')
+    svg.setAttribute('aria-hidden','true')
+    svg.style.color=c
+    const use=document.createElementNS(svg.namespaceURI,'use')
+    use.setAttribute('href','#pail')
+    svg.append(use);b.append(svg)
+    return
+   }
    const type=media.indexOf(name)
    if(type===0||type===3){
     illustratedTool(b,type,c)
@@ -1002,6 +1018,10 @@ function createFreeDraw(){
  function designTray(){
   const toggle=button('tools'),name=design.name
   toggle.classList.remove('magic-active')
+  const fill=button('fill')
+  fill.replaceChildren()
+  toolPicture(fill,'Fill',design.inks[1])
+  fill.append('Fill')
   toggle.dataset.current='design'
   toggle.setAttribute('aria-label','Designs, '+name)
   toggle.replaceChildren(designs.sample(design,true),name+' '+String.fromCharCode(8963))
@@ -1021,6 +1041,7 @@ function createFreeDraw(){
      if(v===customize)continue
      v.classList.toggle('current',v===b);v.setAttribute('aria-pressed',String(v===b))
     }
+    fill.firstElementChild.style.color=inks[1]
     toggle.replaceChildren(designs.sample(design,true),name+' '+String.fromCharCode(8963))
    },tray,'roller-choice')
    const selected=inks.join()===design.inks.join()
@@ -1086,7 +1107,7 @@ function createFreeDraw(){
    refresh()
   }
   panel.append(host)
-  for(const [group,choices] of Object.entries(magic?magicGroups:{Drawing:media.slice(0,5),'More Tools':media.slice(5)})){
+  for(const [group,choices] of Object.entries(magic?magicGroups:{Drawing:['Fill',...media.slice(0,5)],'More Tools':media.slice(5)})){
    const grid=document.createElement('div')
    grid.className='tool-grid'
    {
@@ -1100,15 +1121,26 @@ function createFreeDraw(){
    choices.forEach((name,index)=>{
    let card=toolCards.get(name)
    if(!card){
+    if(name==='Fill'){
+     card=make('',()=>{
+      design=null
+      if(effect)instrument='Crayons'
+      effect=''
+      choose('fill','Tap a closed area')
+     },grid)
+     toolPicture(card,name,ink)
+    }else{
     card=make('',()=>{design=null;instrument=name;effect=magic?name:'';choose('pen');paintTray();if(name==='Portal')note('Draw a loop and lift your finger to open a portal');if(warps.has(name))note('Drag over a picture to '+(name==='Magnet'?'pull the colors':'twist the colors'))},grid)
     toolPicture(card,name,mixtures[name]?.[0][1]||penInks[name]||({Snake:'#24ab53',Water:'#008bef',Lightning:'#ffb200',Frost:'#24b9ea',Magnet:'#ec1339',Leaves:'#33b83e',Bubbles:'#14cfe5',Jewels:'#a534eb','Paw Prints':'#bc6431'})[name]||(magic?['#ee2781','#058ef5','#34bddd','#0971ea','#9a41db','#26af57'][index]:colors[[1,14,5,11,16,19,7,13,17,9][media.indexOf(name)]]),true)
+    }
     card.firstElementChild.setAttribute('aria-hidden','true')
     const label=document.createElement('span')
     label.textContent=name
     card.append(label)
     toolCards.set(name,card)
    }
-   card.setAttribute('aria-pressed',String(!design&&name===instrument))
+   if(name==='Fill')card.firstElementChild.style.color=ink
+   card.setAttribute('aria-pressed',String(!design&&name===(tool==='fill'?'Fill':instrument)))
    grid.append(card)
   })
   }
@@ -1118,7 +1150,8 @@ function createFreeDraw(){
   tray.classList.toggle('design-tray',!!design)
   button('tools').classList.toggle('design-active',!!design)
   if(design)return designTray()
-  const type=effect||media.indexOf(instrument)
+  const device=tool==='fill'?'Fill':instrument
+  const type=tool==='fill'?'Fill':effect||media.indexOf(instrument)
   tray.classList.toggle('warp-tray',warps.has(effect))
   const blends=mixtures[effect],blend=blends?.[mixIndex[effect]]
   const swatch=blend?blend[1]:ink
@@ -1130,12 +1163,12 @@ function createFreeDraw(){
    tray.replaceChildren(...palette.values())
   }
   const toggle=button('tools')
-  if(toggle.dataset.current!==instrument+swatch){
-   toggle.dataset.current=instrument+swatch
+  if(toggle.dataset.current!==device+swatch){
+   toggle.dataset.current=device+swatch
    toggle.replaceChildren()
-   toolPicture(toggle,instrument,swatch)
-   toggle.append((effect||extraArt[instrument]?.[0]||['Crayons','Markers','Pencils','Brushes','Pens'][type])+' '+String.fromCharCode(8963))
-   toggle.setAttribute('aria-label',(effect?'Magic Tools, ':'Drawing Tools, ')+instrument)
+   toolPicture(toggle,device,swatch)
+   toggle.append((device==='Fill'?'Fill':effect||extraArt[instrument]?.[0]||['Crayons','Markers','Pencils','Brushes','Pens'][type])+' '+String.fromCharCode(8963))
+   toggle.setAttribute('aria-label',(effect?'Magic Tools, ':'Drawing Tools, ')+device)
   }
   toggle.classList.toggle('magic-active',!!effect)
   tray.classList.toggle('mixed-colors',!!blends)
@@ -1167,7 +1200,7 @@ function createFreeDraw(){
   }
   delete tray.dataset.blend
   const previous=tray.querySelector('.current')
-  if(previous)previous.classList.remove('current')
+  if(previous){previous.classList.remove('current');previous.removeAttribute('aria-current')}
   for(const [code,node] of palette){
    if(!colors.includes(code)&&code!==ink){node.remove();palette.delete(code)}
   }
@@ -1176,10 +1209,11 @@ function createFreeDraw(){
    const b=make('',()=>color(c),tray)
    palette.set(c,b)
    if(!colors.includes(c))tray.prepend(b)
-   b.setAttribute('aria-label',instrument+' '+c)
-   toolPicture(b,instrument,c)
+   b.setAttribute('aria-label',device+' '+c)
+   toolPicture(b,device,c)
   }
   palette.get(ink).classList.add('current')
+  palette.get(ink).setAttribute('aria-current','true')
   tray.scrollLeft=pos
   const sel=tray.querySelector('.current')
   if(sel&&(sel.offsetLeft<tray.scrollLeft||sel.offsetLeft+sel.offsetWidth>tray.scrollLeft+tray.clientWidth))tray.scrollLeft=sel.offsetLeft-tray.clientWidth/2
@@ -1249,15 +1283,19 @@ function createFreeDraw(){
   if(!area.keys.has(key))area.keys.set(key,area.keys.size+1)
   return area.keys.get(key)
  }
+ function isMagicPaint(op){
+  return op.kind==='pen'&&op.effect&&!op.design&&!warps.has(op.effect)
+ }
  function trackMark(c,op){
   if(op.kind==='fill'||op.kind==='scene'||op.kind==='clear')return
-  const area=op.design?designArea(c):designAreas.get(c)
+  const area=op.design||isMagicPaint(op)?designArea(c):designAreas.get(c)
   if(area)area.pending.push(op)
  }
  // Brush movement only queues a reference. Rasterize pending strokes once,
  // on the next bucket tap, using the same stroke widths, clips and mirrors.
- function updateDesignAreas(area,w,h){
+ function updateDesignAreas(area,w,h,replaceMagic){
   for(const op of area.pending)if(op.design)designId(area,op.design)
+  const magic=replaceMagic&&area.pending.some(isMagicPaint)?designId(area,{name:'@magic'}):0
   area.ids??=new Uint8Array(w*h)
   if(area.keys.size>255&&area.ids.BYTES_PER_ELEMENT===1)area.ids=new Uint16Array(area.ids)
   const ids=area.ids
@@ -1268,14 +1306,43 @@ function createFreeDraw(){
    const t=tile.getContext('2d',{willReadFrequently:true})
    // Keep the temporary pixel copies small on tablets.
    const rows=Math.min(h,96),image=t.createImageData(w,rows),bytes=image.data
-   for(let y=0;y<h;y+=rows){
-    const end=Math.min(ids.length,(y+rows)*w)
-    for(let i=y*w,j=0;i<end;i++,j+=4){
-     bytes[j]=ids[i]&255;bytes[j+1]=ids[i]>>8;bytes[j+3]=255
+   function loadIds(){
+    for(let y=0;y<h;y+=rows){
+     const end=Math.min(ids.length,(y+rows)*w)
+     for(let i=y*w,j=0;i<end;i++,j+=4){
+      bytes[j]=ids[i]&255;bytes[j+1]=ids[i]>>8;bytes[j+3]=255
+     }
+     t.putImageData(image,0,y)
     }
-    t.putImageData(image,0,y)
    }
-   for(const op of area.pending){
+   function readIds(coverage){
+    for(let y=0;y<h;y+=rows){
+     const out=t.getImageData(0,y,w,Math.min(rows,h-y)).data
+     for(let i=y*w,j=0;j<out.length;i++,j+=4){
+      if(coverage){
+       if(out[j+3])ids[i]=magic
+      }else ids[i]=out[j+3]===255&&!out[j+2]?out[j]|(out[j+1]<<8):0
+     }
+    }
+   }
+   // Reuse the same temporary surface. Only the coverage of Magic paint
+   // matters to Fill, never the individual stripes, glints or droplets.
+   let coverage=null
+   for(let i=0;i<area.pending.length;i++){
+    const op=area.pending[i],next=!!magic&&!!isMagicPaint(op)
+    if(next!==coverage){
+     if(coverage!==null)readIds(coverage)
+     coverage=next
+     if(coverage)t.clearRect(0,0,w,h)
+     else loadIds()
+    }
+    if(coverage){
+     if(mergedOp(op)){
+      while(samePaint(op,area.pending[i+1]))i++
+      mergePaint(t,area.pending,i)
+     }else apply(t,op)
+     continue
+    }
     t.save()
     if(op.kind==='pen'&&op.design){
      const id=designId(area,op.design)
@@ -1288,12 +1355,7 @@ function createFreeDraw(){
     }
     t.restore()
    }
-   for(let y=0;y<h;y+=rows){
-    const out=t.getImageData(0,y,w,Math.min(rows,h-y)).data
-    for(let i=y*w,j=0;j<out.length;i++,j+=4){
-     ids[i]=out[j+3]===255&&!out[j+2]?out[j]|(out[j+1]<<8):0
-    }
-   }
+   readIds(coverage)
    area.pending.length=0
    return ids
   }finally{tile.width=tile.height=1}
@@ -1394,13 +1456,13 @@ function createFreeDraw(){
   return stickerInk.get(o.art)
  }
  let bucketTile
- function flood(c,x,y,col,outline=sceneInk.get(c)){
+ function flood(c,x,y,col,outline=sceneInk.get(c),replaceMagic=false){
   const {width:w,height:h}=c.canvas,start=y*w+x,wall=bookLayers.get(c)?.wall
   if(wall?.[start]||outline?.[start])return
   const solid=typeof col==='string'?rgb(col):null
   const area=solid?designAreas.get(c):designArea(c)
   const replacement=designId(area,col)
-  const ids=area&&updateDesignAreas(area,w,h)
+  const ids=area&&updateDesignAreas(area,w,h,replaceMagic)
   const img=c.getImageData(0,0,w,h),bytes=img.data,seed=4*start
   if(solid&&!ids?.[start]&&bytes[seed+3]===255&&solid.every((v,k)=>v===bytes[seed+k]))return
   const replacing=ids?.[start]
@@ -2269,10 +2331,12 @@ function createFreeDraw(){
  function queueStudio(job,o,i){
   job.studio=o
   const [x,y]=o.pts[i],[a,b]=o.pts[i-1]||[x,y]
-  const pad=Math.ceil(o.size*(o.effect==='Electricity'?6.5:o.effect==='Dragon'?dragonRadius:4))+3
+  const pad=Math.ceil(o.size*(o.wash?1.4:o.chisel?1:o.effect==='Electricity'?6.5:o.effect==='Dragon'?dragonRadius:4))+3
+  // The newest curve replaces the straight preview from the previous midpoint.
+  const [px,py]=o.chisel&&i>1?o.pts[i-2]:[a,b]
   const pending=job.box
-  const l=Math.floor(Math.min(x,a)-pad),u=Math.floor(Math.min(y,b)-pad)
-  const r=Math.ceil(Math.max(x,a)+pad),d=Math.ceil(Math.max(y,b)+pad)
+  const l=Math.floor(Math.min(x,a,px)-pad),u=Math.floor(Math.min(y,b,py)-pad)
+  const r=Math.ceil(Math.max(x,a,px)+pad),d=Math.ceil(Math.max(y,b,py)+pad)
   if(pending){
    const X=Math.min(l,pending[0]),Y=Math.min(u,pending[1])
    job.box=[X,Y,Math.max(r,pending[0]+pending[2])-X,Math.max(d,pending[1]+pending[3])-Y]
@@ -2503,9 +2567,8 @@ function createFreeDraw(){
  // boundary controls color, so a buried stroke edge can never leave a seam.
  let paintScratch
  function shadeMerged(data,w,h,x0,y0,blend,limit,o,unit){
-  // Water keeps the selected ink at every depth. Reflections stay fixed
-  // to the paper, so adding to a pool never changes an existing pixel.
-  if(o?.effect==='Water'){
+  // Preserve the original flat reflections on saved Water pools.
+  if(o?.effect==='Water'&&!o.glassy){
    const ink=rgb(o.color)
    for(let i=0;i<w*h;i++){
     if(!data[i*4+3])continue
@@ -2517,7 +2580,9 @@ function createFreeDraw(){
    return
   }
   const count=w*h
-  if(!paintScratch||paintScratch.length<count*2)paintScratch=new Float32Array(count*2)
+  const needed=o?.glassy?count:count*2
+  if(!paintScratch||paintScratch.length<needed)paintScratch=new Float32Array(needed)
+  if(o?.glassy)limit=32
   const depth=paintScratch.subarray(0,count),peak=paintScratch.subarray(count,count*2)
   for(let i=0;i<count;i++)depth[i]=data[i*4+3]?limit:0
   // Two chamfer passes, then spread the local thickness back toward the rim.
@@ -2551,6 +2616,25 @@ function createFreeDraw(){
    }
   }
   sweep(depth,1,false);sweep(depth,-1,false)
+  if(o?.glassy){
+   const ink=rgb(o.color)
+   for(let i=0;i<count;i++){
+    const z=depth[i]
+    if(!z)continue
+    const col=i%w,row=Math.floor(i/w),x=x0+col,y=y0+row
+    const dx=(col+1<w?depth[i+1]:z)-(col?depth[i-1]:z)
+    const dy=(row+1<h?depth[i+w]:z)-(row?depth[i-w]:z)
+    const sun=Math.max(0,Math.min(1,.3*dx+.4*dy))
+    const wave=Math.max(0,Math.sin(x*.13+Math.cos(y*.17))*Math.sin(y*.43+.4*Math.sin(x*.06))-.76)*2.25
+    const u=x*.064+Math.sin(y*.079)*.69,v=y*.103+Math.sin(x*.058)*.77
+    const swell=.5+.24*Math.cos(u*.57-v*.4)+.13*Math.cos(u+v)+.12*Math.sin(v*2+.6*Math.cos(u))
+    const rim=Math.exp(-((z-5)**2)/5),glow=Math.exp(-((z-10)**2)/45)
+    const shine=Math.min(1,.86*rim*sun+.19*glow+.09*swell+.5*wave)
+    const tint=(.94-.56*Math.exp(-z*.24)+.12*swell)*(1-shine)
+    for(let k=0;k<3;k++)data[i*4+k]=ink[k]*tint+255*shine
+   }
+   return
+  }
   for(let i=0;i<count;i++)peak[i]=2*depth[i]
   sweep(peak,1,true);sweep(peak,-1,true)
   if(o&&o.effect!=='Lava')return shadeSurface(data,w,h,x0,y0,depth,peak,o,unit)
@@ -2570,8 +2654,9 @@ function createFreeDraw(){
    data[4*i]=color[0];data[4*i+1]=color[1];data[4*i+2]=color[2]
   }
  }
- const mergedOp=o=>o?.kind==='pen'&&!o.design&&(o.merge===true||o.effect==='Lava'&&o.merge!==false)
+ const mergedOp=o=>o?.kind==='pen'&&!o.design&&(o.glassy||o.merge===true||o.effect==='Lava'&&o.merge!==false)
  const samePaint=(a,b)=>mergedOp(a)&&mergedOp(b)&&a.effect===b.effect&&
+  (!!a.glassy===!!b.glassy)&&(!a.glassy||(a.merge&&b.merge))&&
   (a.effect!=='Fire'||!!a.inside===!!b.inside)&&String(a.blend||a.color)===String(b.blend||b.color)
  let paintMask,paintTile,paintLast,paintLimit=0,paintBase,paintUnit
  function mergePaint(c,ops,end,live=false){
@@ -2638,7 +2723,8 @@ function createFreeDraw(){
   paintLast=live?o:null
   // Read a halo for both distance passes, but only publish affected pixels.
   const plume=o.effect==='Fire'?Math.ceil(paintUnit*1.4):0
-  const halo=append&&o.effect!=='Water'?3*paintLimit+3+plume:0
+  // Glassy Water needs only the capped edge distance plus one pixel for lighting.
+  const halo=!append?0:o.glassy?33:o.effect==='Water'?0:3*paintLimit+3+plume
   const reach=halo+2+plume,margin=reach+halo
   const x=Math.max(0,Math.floor(l)-margin),y=Math.max(0,Math.floor(t)-margin)
   const W=Math.min(w,Math.ceil(r)+margin)-x,H=Math.min(h,Math.ceil(b)+margin)-y
@@ -2686,6 +2772,7 @@ function createFreeDraw(){
  }
 
  function usesTrail(o){
+  if(o.chisel||o.wash)return true
   if(o.effect==='Scales')return o.kind==='pen'&&!!o.snake
   return o.kind==='pen'&&(motionSteps[o.effect]||['3D Tube','Stitch','Water'].includes(o.effect)||o.effect==='Hollow'||o.effect==='Candy'||o.effect==='Ribbon'||o.effect==='Fire'||o.effect==='Neon'||(!o.effect&&o.medium==='Neon Pens'))
  }
@@ -2733,9 +2820,137 @@ function createFreeDraw(){
   }
   f.next=s*(.56+random()*.36)
  }
+ // Transform the centerline into nib coordinates. The inverse transform below
+ // keeps it under the pointer while giving the ink a fixed, angled broad tip.
+ const nibWidth=.42,nibSlant=.32
+ function nibX(x,y){return (x+nibSlant*y)/nibWidth}
+ function drawHighlighter(c,o,line,[x,y]){
+  const path=new Path2D(line)
+  path.lineTo(nibX(x,y),y)
+  mirrored(c,o,()=>{
+   c.transform(nibWidth,0,-nibSlant,1,0,0)
+   c.lineCap=c.lineJoin='round'
+   c.lineWidth=1.45*o.size
+   c.strokeStyle=o.color
+   c.globalAlpha=.38
+   if(c.globalCompositeOperation==='source-over')c.globalCompositeOperation='multiply'
+   c.stroke(path)
+  })
+ }
+ // Store only touched tiles for this stroke. The nearest point on the stroke
+ // controls wetness, so extra pointer samples never darken a stationary brush.
+ const washSide=64
+ let washPaper,washTile
+ function wetSegment(tiles,size,[a,b],[x,y]){
+  const r=Math.max(1.5,size*1.4),dx=x-a,dy=y-b,len=dx*dx+dy*dy
+  const l=Math.floor(Math.min(x,a)-r),t=Math.floor(Math.min(y,b)-r)
+  const right=Math.ceil(Math.max(x,a)+r),bottom=Math.ceil(Math.max(y,b)+r)
+  for(let v=Math.floor(t/washSide)*washSide;v<bottom;v+=washSide){
+   for(let u=Math.floor(l/washSide)*washSide;u<right;u+=washSide){
+    const key=u+','+v
+    let tile=tiles.get(key)
+    const endX=Math.min(right,u+washSide),endY=Math.min(bottom,v+washSide)
+    for(let j=Math.max(v,t);j<endY;j++){
+     for(let i=Math.max(u,l);i<endX;i++){
+      const px=i+.5-a,py=j+.5-b
+      const f=len?Math.max(0,Math.min(1,(px*dx+py*dy)/len)):0
+      const X=px-f*dx,Y=py-f*dy,d=X*X+Y*Y
+      if(d>=r*r)continue
+      if(!tile){
+       tile={u,v,wet:new Uint16Array(washSide*washSide)}
+       tiles.set(key,tile)
+      }
+      const k=(j-v)*washSide+i-u
+      const strength=255-Math.floor(d*255/(r*r))
+      if(strength>(tile.wet[k]>>8))tile.wet[k]=(strength<<8)|(128+Math.round(127*Y/r))
+     }
+    }
+   }
+  }
+ }
+ // Fixed paper grain and broad damp patches stay in place across redraws.
+ function paperTexture(){
+  let seed=4733
+  const noise=new Float32Array(256*256)
+  for(let i=0;i<noise.length;i++){
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0
+   noise[i]=seed/2147483648-1
+  }
+  function sample(x,y,n){
+   const a=x-x%n,b=y-y%n,A=(a+n)&255,B=(b+n)&255
+   const f=x%n/n,g=y%n/n
+   return (1-g)*((1-f)*noise[b*256+a]+f*noise[b*256+A])+g*((1-f)*noise[B*256+a]+f*noise[B*256+A])
+  }
+  return noise.map((value,i)=>{
+   const x=i&255,y=i>>8
+   return .16*value+.21*sample(x,y,4)+.38*sample(x,y,16)+.48*sample(x,y,32)
+  })
+ }
+ function washAlpha(value,grain,dry){
+  const down=((value&255)-128)/127
+  const wet=(value>>8)/255+.17*grain+.045*down
+  const edge=wet-.36+.13*dry
+  if(edge<=0)return 0
+  const fade=Math.min(1,edge/.24)
+  const pool=Math.max(0,1-Math.abs(edge-.19)*4.5)
+  const pigment=.31+.16*grain+.055*down+.09*wet+pool*pool*(.06+.12*dry+.085*down)
+  return 255*fade*fade*(3-2*fade)*pigment
+ }
+ function drawWash(c,o,tiles,dirty,dry=1){
+  washPaper??=paperTexture()
+  if(!washTile){
+   washTile=document.createElement('canvas')
+   washTile.width=washTile.height=washSide
+  }
+  const g=washTile.getContext('2d'),img=g.createImageData(washSide,washSide)
+  const bytes=img.data,[red,green,blue]=rgb(o.color)
+  c.save()
+  if(c.globalCompositeOperation==='source-over')c.globalCompositeOperation='multiply'
+  for(const {u,v,wet} of tiles.values()){
+   if(dirty&&(u>=dirty[0]+dirty[2]||v>=dirty[1]+dirty[3]||u+washSide<=dirty[0]||v+washSide<=dirty[1]))continue
+   for(let i=0;i<wet.length;i++){
+    const at=i*4
+    if(!wet[i]){bytes[at+3]=0;continue}
+    const grain=washPaper[((v+(i>>6))&255)*256+((u+(i&63))&255)]
+    bytes[at]=red;bytes[at+1]=green;bytes[at+2]=blue
+    bytes[at+3]=washAlpha(wet[i],grain,dry)
+   }
+   g.putImageData(img,0,0)
+   mirrored(c,o,()=>c.drawImage(washTile,u,v))
+  }
+  c.restore()
+ }
+ function settleWash(o,tiles,snapshot){
+  const animate=tiles.size<=48&&window.requestAnimationFrame&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  let start,last=-Infinity
+  function frame(now){
+   if(settling!==frame)return
+   if(now-last<33)return requestAnimationFrame(frame)
+   last=now
+   start??=now
+   const t=now===Infinity?1:Math.min(1,(now-start)/420)
+   ctx.save()
+   if(o.inside)ctx.clip(insidePath(o.inside))
+   ctx.drawImage(snapshot,0,0)
+   drawWash(ctx,o,tiles,null,t*(2-t))
+   ctx.restore()
+   if(t<1)requestAnimationFrame(frame)
+   else settling=null
+  }
+  settling=frame
+  if(animate)requestAnimationFrame(frame)
+  else frame(Infinity)
+ }
  function extendTrail(trail,o,i){
+  if(o.wash)return wetSegment(trail.tiles,o.size,o.pts[i-1],o.pts[i])
   if(trail.ribbon)return extendRibbon(trail.ribbon,o,i)
   const {line,fire}=trail,p=o.pts[i],last=o.pts[i-1]
+  if(o.chisel){
+   const [x,y]=last,[u,v]=p
+   line.quadraticCurveTo(nibX(x,y),y,nibX((x+u)/2,(y+v)/2),(y+v)/2)
+   trail.tip=p
+   return
+  }
   if(o.effect==='Snake'){
    if(!o.inside||insidePoint(o.inside,p)||insidePoint(o.inside,last))extendExtra(trail.extra,o,last,p)
    return
@@ -2759,7 +2974,19 @@ function createFreeDraw(){
   fire.next=at-length
  }
  function makeTrail(o,n=o.pts.length){
+  if(o.wash){
+   const trail={tiles:new Map()}
+   wetSegment(trail.tiles,o.size,o.pts[0],o.pts[0])
+   for(let i=1;i<n;i++)extendTrail(trail,o,i)
+   return trail
+  }
   const line=new Path2D(),[x,y]=o.pts[0]
+  if(o.chisel){
+   line.moveTo(nibX(x,y)-.01,y)
+   const trail={line,tip:o.pts[0]}
+   for(let i=1;i<n;i++)extendTrail(trail,o,i)
+   return trail
+  }
   line.moveTo(x-.01,y);line.lineTo(x,y)
   const trail={line,extra:motionSteps[o.effect]?extraTrail(o):null,water:o.effect==='Water'?waterTrail(o):null,candy:o.effect==='Candy'?{distance:0,next:.71*o.size,palette:ribbonPalette(o.color),bands:new Path2D(),thin:new Path2D()}:null,ribbon:o.effect==='Ribbon'?ribbonTrail(o):null,fire:o.effect==='Fire'?fireTrail(o):null}
   for(let i=1;i<n;i++)extendTrail(trail,o,i)
@@ -2885,7 +3112,9 @@ function createFreeDraw(){
   settling=frame;requestAnimationFrame(frame)
  }
 
- function drawTrail(c,o,{line,fire,ribbon,candy,water,extra},dirty,wet=false){
+ function drawTrail(c,o,{line,fire,ribbon,candy,water,extra,tip,tiles},dirty,wet=false){
+  if(o.wash)return drawWash(c,o,tiles,dirty,wet?0:1)
+  if(o.chisel)return drawHighlighter(c,o,line,tip)
   if(extra)return drawExtra(c,o,line,extra,dirty,wet?0:1)
   if(['3D Tube','Stitch','Water'].includes(o.effect)){
    const p=ribbonPalette(o.color)
@@ -2977,7 +3206,7 @@ function createFreeDraw(){
   const i=o.pts.length-1
   if(liveTrail.preview)return previewPaint(o,i,liveTrail.preview)
   if(i)extendTrail(liveTrail,o,i)
-  if(studioSteps[o.effect])return queueStudio(liveTrail,o,i)
+  if(o.chisel||o.wash||studioSteps[o.effect])return queueStudio(liveTrail,o,i)
   if(liveTrail.snake){
    const job=liveTrail
    if(job.queued)return
@@ -3474,7 +3703,7 @@ function createFreeDraw(){
    case 'item':drawItem(c,o);break
    case 'clear':blank(c);break
    case 'scene':scene(c,o.name,o);break
-   case 'fill':flood(c,Math.max(0,Math.min(c.canvas.width-1,Math.round(x))),Math.max(0,Math.min(c.canvas.height-1,Math.round(y))),o.design||o.color);break
+   case 'fill':flood(c,Math.max(0,Math.min(c.canvas.width-1,Math.round(x))),Math.max(0,Math.min(c.canvas.height-1,Math.round(y))),o.design||o.color,sceneInk.get(c),o.replaceMagic);break
    case 'pen':case 'erase':
     if(o.inside)c.clip(insidePath(o.inside))
     if(o.design)printStroke(c,o,0,o.pts.length)
@@ -3681,7 +3910,7 @@ function createFreeDraw(){
   if(op.kind==='scene'||op.kind==='clear'||op.kind==='select'||op.kind==='item'){
    doc.contentW=doc.w;doc.contentH=doc.h
   }else if(op.pts){
-   const margin=op.launch?Math.max(op.size,3)*7.6:op.effect==='Dragon'?op.size*dragonRadius:motionSteps[op.effect]?op.size*3:op.waterSeed!=null?op.size*3.4:op.fontSize?op.fontSize/2:op.size||0
+   const margin=op.wash?op.size*1.4:op.launch?Math.max(op.size,3)*7.6:op.effect==='Dragon'?op.size*dragonRadius:motionSteps[op.effect]?op.size*3:op.waterSeed!=null?op.size*3.4:op.fontSize?op.fontSize/2:op.size||0
    for(const [x,y] of op.pts){
     doc.contentW=Math.min(doc.w,Math.max(doc.contentW||doc.w,Math.abs(2*x-doc.w)+2*margin))
     doc.contentH=Math.min(doc.h,Math.max(doc.contentH||doc.h,Math.abs(2*y-doc.h)+2*margin))
@@ -4505,6 +4734,8 @@ function createFreeDraw(){
   if(selection){gesture={kind:'move',start:p,dx:selection.dx,dy:selection.dy};return}
   const width=(tool==='erase'?rubber:size)*Math.max(.55,doc.w/1250)
   const op={kind:tool,color:ink,medium:instrument,size:width,mirror,effect,pts:[p],label:tool==='text'?caption:tool==='stickers'?stamp:shape}
+  if(tool==='pen'&&!effect&&!design&&instrument==='Highlighters')op.chisel=true
+  if(tool==='pen'&&!effect&&!design&&instrument==='Watercolors')op.wash=true
   if(tool==='pen'&&!design&&mergeTools.has(effect))op.merge=data.mergePaint!==false
   if(tool==='pen'&&effect==='Snake')op.snake=true
   if(tool==='pen'&&(effect==='Spiderweb'||effect==='Electricity')){
@@ -4518,10 +4749,10 @@ function createFreeDraw(){
   if(tool==='pen'&&effect==='Fireworks')op.launch=true
   if(design&&(tool==='pen'||tool==='fill')){op.design=printSpec();op.medium='Designs'}
   if(tool==='pen'&&['Rain','Paint Splatter','Electricity'].includes(effect))op.detailSeed=Math.floor(Math.random()*4294967296)
-  if(tool==='pen'&&effect==='Water')op.waterSeed=Math.floor(Math.random()*4294967296)
+  if(tool==='pen'&&effect==='Water'&&!design)op.glassy=true
   if(tool==='pen'&&warps.has(effect))op.strength=strength
   if(tool==='pen'&&mixtures[effect])op.blend=mixtures[effect][mixIndex[effect]].slice(1)
-  if(tool==='pen'&&!effect&&assisted()){
+  if(tool==='pen'&&assisted()){
    if(lockStroke(op,p)===false)return
   }
   if(tool==='stickers'&&stickers.has(stamp)){
@@ -4532,7 +4763,7 @@ function createFreeDraw(){
    op.fontSize=Math.min(doc.w,doc.h)*factor*(.07+stickerSize*.016)
   }
   if(tool==='stickers'||tool==='text')return newItem(op)
-  if(tool==='fill'){commit(op);return}
+  if(tool==='fill'){op.replaceMagic=true;commit(op);return}
   if(tool==='shapes'||tool==='lasso'||mergedOp(op)||usesTrail(op))rememberPage()
   gesture=op
   if(tool==='pen'||tool==='erase'){
@@ -4575,6 +4806,7 @@ function createFreeDraw(){
   if(liveTrail?.snake)flushSnake(liveTrail)
   const more=liveTrail?.extra&&liveTrail
   const water=liveTrail?.water
+  const wash=liveTrail?.tiles
   releaseStroke()
   const op=gesture;gesture=null
   if(mergedOp(op)){
@@ -4582,6 +4814,7 @@ function createFreeDraw(){
    mergePaint(ctx,doc.ops.concat(op),doc.ops.length,true)
   }else if(more){webSources.delete(op);finishExtra(op,more,base)}
   if(water)animateWater(op,water,base)
+  if(wash)settleWash(op,wash,base)
   if(op.launch)explode(op)
   if(op.kind==='move')return
   if(op.kind==='shapes'){restorePage();base=null;newItem(op);return}
@@ -4780,7 +5013,7 @@ function createFreeDraw(){
   let overlay
   const c=canvas.getContext('2d'),clock=canvas.ownerDocument.defaultView
   const id=++playing
-  let index=0,step=0,last=0,trailBase
+  let index=0,step=0,last=0,trailBase,washTrail
   function tick(t){
    if(id!==playing)return
    if(index>=d.ops.length){finish();return}
@@ -4801,11 +5034,16 @@ function createFreeDraw(){
         trailBase.width=d.w;trailBase.height=d.h
         trailBase.getContext('2d').drawImage(canvas,0,0)
        }
-       step=Math.min(step+4,op.pts.length)
+       const previous=step
+       step=Math.min(step+(op.wash?Math.max(4,Math.ceil(op.pts.length/48)):4),op.pts.length)
+       if(op.wash){
+        if(!previous)washTrail=makeTrail(op,1)
+        for(let i=Math.max(1,previous);i<step;i++)extendTrail(washTrail,op,i)
+       }
        c.drawImage(trailBase,0,0);c.save()
        if(op.inside)c.clip(insidePath(op.inside))
-       drawTrail(c,op,makeTrail(op,step));c.restore()
-       if(step>=op.pts.length){trackMark(c,op);index++;step=0;trailBase=null}
+       drawTrail(c,op,washTrail||makeTrail(op,step));c.restore()
+       if(step>=op.pts.length){trackMark(c,op);index++;step=0;trailBase=washTrail=null}
       }else if(op.kind==='pen'||op.kind==='erase'){
        for(let n=0;n<4&&step<op.pts.length;n++)segment(c,op,step++)
        if(step>=op.pts.length){

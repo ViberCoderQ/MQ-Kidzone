@@ -134,7 +134,7 @@
   }
   // renderSectionGrid() (js/app.js) clears and rebuilds these buttons every time the kid
   // enters the home screen, so re-apply labels whenever that happens.
-  new MutationObserver(() => { applyLabels(); positionHome(); }).observe(grid, { childList: true });
+  new MutationObserver(() => { applyLabels(); positionHome(true); }).observe(grid, { childList: true });
   applyLabels();
 
   // Absolute positions from the original cropped scene are incompatible with the
@@ -194,16 +194,33 @@
     settings: document.getElementById('home-parent-settings'),
     logo: home.querySelector('.home-logo'),
   };
-  // Keep the sign and both controls in one 4:3 coordinate system.
+  // The canvas stretches the sign band across the viewport. Map its inner
+  // gold border from the 1670 x 942 artwork into that same band.
   function signGeometry(W,H,x,y,w,h){
-   // Stop the sign growing vertically on wide screens. Ease the bottom
-   // margin down from tablet to laptop while respecting the safe area.
-   const wide = Math.max(0, Math.min(1, (w / h - 1.5) / .25))
-   const width = Math.min(W, w / .91, h * (1.85 - .25 * wide))
-   const unit = width * .75
-   const end = Math.min(H - unit * (.045 - .025 * wide), y + h)
-   // The wood between the gold rails runs from y=696 to 864 in the 1670 x 942 scene.
-   return {width,unit,end,base:end-unit*.265,center:end-unit*(.955-780/942)}
+   const unit=Math.min(W*.80,h*1.48)
+   const end=Math.min(H-Math.min(unit*.045,h*.03),y+h)
+   const base=end-unit*.265
+   const left=Math.max(W*184/1670,x),right=Math.min(W*1486/1670,x+w)
+   const top=end-unit*(.955-696/942),bottom=end-unit*(.955-864/942)
+   return {unit,end,base,left,right,top,bottom}
+  }
+  // Fit the full 3:1 sprites, including the clipboard and the speaker.
+  // Keep saved layout adjustments inside each half of the wooden panel.
+  function fitPill(frame,id,dx=0,dy=0,scale=1){
+   const {left,right,top,bottom}=frame
+   const wood=right-left,height=bottom-top
+   const width=Math.min(wood*.45,height*2.4)
+   const size=Math.min(width*scale,wood*.46,height*2.58)
+   // Center the colored faces, allowing for the different transparent margins.
+   const chores=id==='chores',pixel=size/2172
+   const gap=(wood-(2088+2117)*pixel)/3
+   const origin=chores?left+gap-28*pixel:right-gap-2139*pixel
+   const start=chores?left:(left+right)/2
+   const inset=wood*.008
+   const x=Math.max(start+inset,Math.min(start+wood*.5-inset-size,origin+dx))
+   const center=(top+bottom)/2-(chores?392:372)*pixel
+   const y=Math.max(top+height*.06,Math.min(bottom-height*.06-size/3,center+dy))
+   return [x,y,size,size/3]
   }
   // Interpolate between phone, tablet and desktop proportions.
   function homePhotoScale(w,h){
@@ -227,14 +244,10 @@
    const tool=Math.min(Math.max(46,w*(portrait?.135:.068)),h*.15,w*.19)
    boxes.settings=[x+.99*w-tool,top,tool,tool*.8]
    boxes.dashboard=[x+.98*w-2*tool,top,tool,tool*.8]
-   const {width,center,base}=signGeometry(W,H,x,y,w,h)
-   // Use the visible pill bodies in each 2172 x 724 sprite. The chores
-   // illustration extends above its pill, so the full image has a different center.
-   const pill=width*.375, pixel=pill/2172
-   const wood=width*(1486-184)/1670
-   const gap=(wood-(2088+2117)*pixel)/3
-   boxes.chores=[mid-wood/2+gap-28*pixel,center-392*pixel,pill,pill/3]
-   boxes.store=[mid+wood/2-gap-2139*pixel,center-372*pixel,pill,pill/3]
+   const frame=signGeometry(W,H,x,y,w,h)
+   const {base}=frame
+   boxes.chores=fitPill(frame,'chores')
+   boxes.store=fitPill(frame,'store')
    const cols=tall?2:portrait?3:6,rows=6/cols
    const zoneBottom=base-.008*h
    const zoneTop=portrait?y+h*(tall?.287:.32):y+h*.34
@@ -254,17 +267,19 @@
    boxes.logo=[mid-logoHeight*.52,photoTop,logoHeight*1.04,logoHeight]
    return boxes
   }
-  // Crop the portrait scenery independently of the full-width wooden sign.
+  // Keep every horizontal band at full width. Enlarging the outer 4.5% of
+  // the image separately smears the trees and rocks on landscape phones.
+  let lastPaint;
   function scenery(W,H,x,y,w,h){
    if(!art.naturalWidth||!W||!H)return
-   const {width,unit,base,end}=signGeometry(W,H,x,y,w,h)
+   const {unit,base,end}=signGeometry(W,H,x,y,w,h)
    const density=Math.min(devicePixelRatio||1,2,4096/Math.max(W,H))
+   const key=[W,H,base,end,density].join('/')
+   if(key===lastPaint)return
    canvas.width=Math.round(W*density);canvas.height=Math.round(H*density)
    const ctx=canvas.getContext('2d')
    if(!ctx)return
-   const mid=x+w/2
-   const xs=[0,.045,.955,1],ys=[0,.69,.955,1]
-   const dx=[0,mid-.455*width,mid+.455*width,W].map(n=>Math.round(n*density))
+   const ys=[0,.69,.955,1]
    const dy=[0,base,end,H].map(n=>Math.round(n*density))
    const sw=art.naturalWidth,sh=art.naturalHeight
    const portrait=W<H
@@ -286,10 +301,11 @@
     ctx.drawImage(art,0,sh*(ys[1]-.075),sw,sh*.075,0,ch-blend,cw,blend)
     ctx.restore()
    }
-   for(let r=portrait?1:0;r<3;r++)for(let c=0;c<3;c++){
-    ctx.drawImage(art,sw*xs[c],sh*ys[r],sw*(xs[c+1]-xs[c]),sh*(ys[r+1]-ys[r]),
-     dx[c],dy[r],dx[c+1]-dx[c],dy[r+1]-dy[r])
+   for(let r=portrait?1:0;r<3;r++){
+    ctx.drawImage(art,0,sh*ys[r],sw,sh*(ys[r+1]-ys[r]),
+     0,dy[r],canvas.width,dy[r+1]-dy[r])
    }
+   lastPaint=key
   }
 
   function place(el, left, top, width, height) {
@@ -300,7 +316,11 @@
   function positionHome(redraw = false) {
     const W = home.clientWidth, H = home.clientHeight;
     if (!W || !H) return;
-    const { x, y, width, height } = safe.getBoundingClientRect();
+    if (home.scrollLeft || home.scrollTop) home.scrollLeft = home.scrollTop = 0;
+    // All placements are relative to the home screen, independent of Safari's
+    // visual viewport origin during rotation, focus changes, or app resume.
+    const x = safe.offsetLeft, y = safe.offsetTop;
+    const width = safe.clientWidth, height = safe.clientHeight;
     if (!width || !height) return;
     if (redraw) scenery(W, H, x, y, width, height);
     const defaults = currentDefaults();
@@ -311,20 +331,26 @@
       if (!el) continue;
       const key = ({ banner: 'profile-banner', dashboard: 'all-kids' })[id] || id;
       let [left, top, w, h] = rect;
+      const pill = id === 'chores' || id === 'store';
       if (state[key]) {
         const base = defaults[key], saved = state[key];
-        left += width * (saved.x - base.x) / 100;
-        top += height * (saved.y - base.y) / 100;
+        const dx = width * (saved.x - base.x) / 100;
+        const dy = height * (saved.y - base.y) / 100;
         const ratio = saved.w / base.w;
-        w *= ratio;
-        h *= ratio;
+        if (pill && (dx || dy || ratio !== 1)) {
+          [left, top, w, h] = fitPill(signGeometry(W,H,x,y,width,height), id, dx, dy, ratio);
+        } else {
+          left += dx;
+          top += dy;
+          w *= ratio;
+          h *= ratio;
+        }
       }
       place(el, left, top, w, h);
       const speaker = grid.querySelector('[data-speak="' + id + '"]');
       if (!speaker) continue;
-      const pill = id === 'chores' || id === 'store';
       const size = Math.min(62, h * .56, Math.max(34, h * (pill ? .42 : .29)));
-      place(speaker, left + w * (pill ? .99 : .965) - size, top + h * .018, size, size);
+      place(speaker, left + w * (pill ? .95 : .965) - size, top + h * .018, size, size);
     }
     fitBannerText(document.getElementById('home-profile-chip'), .5);
   }
@@ -332,9 +358,28 @@
   new MutationObserver(() => positionHome()).observe(controls.logo, {
     attributes: true, attributeFilter: ['data-photo-pct'],
   });
-  art.onload = () => positionHome(true);
+  art.onload = () => { lastPaint = null; positionHome(true); };
   art.src = 'icons/home-background.png';
-  new ResizeObserver(() => positionHome(true)).observe(safe);
+  const observer = new ResizeObserver(() => positionHome(true));
+  observer.observe(home);
+  observer.observe(safe);
+  let pendingFrame;
+  function refreshHome() {
+    if (pendingFrame) return;
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = null;
+      positionHome(true);
+    });
+  }
+  new MutationObserver(refreshHome).observe(home, {attributes:true, attributeFilter:['class']});
+  window.addEventListener('pageshow', refreshHome);
+  window.addEventListener('resize', refreshHome);
+  window.addEventListener('orientationchange', refreshHome);
+  window.visualViewport?.addEventListener('resize', refreshHome);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshHome();
+  });
+  canvas.addEventListener('contextrestored', () => { lastPaint = null; refreshHome(); });
 
 
   function applyLayout() {

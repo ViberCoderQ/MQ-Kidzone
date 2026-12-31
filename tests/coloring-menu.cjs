@@ -20,6 +20,7 @@ w.HTMLCanvasElement.prototype.getContext=function(){
   return this.ctx ||= {drawImage(){},fillRect(){},clearRect(){},setTransform(){}};
 };
 Object.assign(w, {
+  GallerySync:{async sync(){return {changed:false,failed:false}}},
   ParentAuth:{getFamilyId:()=> 'home',onChange(){}},
   loadProfiles:()=>[{id:'one',name:'Alex'},{id:'two',name:'Sam'},{id:'three',name:'Jo'}],
   getData:(key,fallback)=>JSON.parse(w.localStorage.getItem(key)||'null')??fallback,

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Free Draw</title><link rel="stylesheet" href="free.css?v=7"></head>
+<title>Free Draw</title><link rel="stylesheet" href="free.css?v=8"></head>
 <body><main id="studio" class="drawing">
 <div id="freedraw" hidden>
  <svg width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none"><defs>
@@ -10,6 +10,22 @@
   <clipPath id="wax-tip"><path d="M257 925V866Q257 862 261 860L262 854L277 820Q280 814 287 814Q294 814 297 820L312 854L313 860Q317 862 317 866V925Z"/></clipPath>
   <clipPath id="brush-body"><path d="M207 941L205 907Q202 903 202 897L200 881L202 879Q184 859 201 839Q218 820 226 808Q230 804 232 810Q236 825 244 841Q254 862 240 879L242 881L239 900Q239 904 236 907L235 941Z"/></clipPath>
   <clipPath id="wet-paint"><path d="M190 805H251V879Q222 876 190 879Z"/></clipPath>
+<linearGradient id="tin"><stop stop-color="#243566"/><stop offset=".15" stop-color="#afcff4"/><stop offset=".25" stop-color="white"/><stop offset=".42" stop-color="#869ac1"/><stop offset=".68" stop-color="#e6f6ff"/><stop offset=".86" stop-color="#677ea8"/><stop offset="1" stop-color="#203057"/></linearGradient>
+<linearGradient id="shine"><stop stop-opacity=".32"/><stop offset=".12" stop-opacity=".04"/><stop offset=".26" stop-color="white" stop-opacity=".48"/><stop offset=".48" stop-color="white" stop-opacity="0"/><stop offset=".77" stop-opacity=".04"/><stop offset="1" stop-opacity=".4"/></linearGradient>
+<g id="pail" stroke="#11184d" stroke-width="2.6" stroke-linejoin="round">
+<path d="M14 62C1 -15 99 -15 86 62" stroke-width="9" fill="none"/><path d="M14 62C1 -15 99 -15 86 62" stroke="url(#tin)" stroke-width="5" fill="none"/>
+<path d="M33 12Q50 4 67 12" stroke-width="11" fill="none" stroke-linecap="round"/><path d="M33 11Q50 3 67 11" stroke="currentColor" stroke-width="6" fill="none" stroke-linecap="round"/>
+<path d="M8 44L15 106C16 121 84 121 85 106L92 44Z" fill="url(#tin)"/>
+<path d="M10 48L16 99Q50 115 84 99L90 48Z" fill="currentColor" stroke-width="1"/>
+
+<path d="M10 48L16 99Q50 115 84 99L90 48Z" fill="url(#shine)" stroke="none"/>
+<ellipse cx="50" cy="44" rx="45" ry="18" fill="url(#tin)"/>
+<ellipse cx="50" cy="42" rx="44" ry="16" fill="#fff"/>
+<path d="M10 42C10 25 90 25 90 42Q90 48 79 51C73 53 84 76 73 76C61 76 74 54 60 55Q49 58 45 55C35 54 48 89 34 89C20 89 33 55 23 52Q10 49 10 42Z" fill="currentColor" stroke="#11184d" stroke-opacity=".48" stroke-width="1.8"/>
+<path d="M18 40Q27 32 49 34M32 61L32 76M70 59V66" fill="none" stroke="white" stroke-opacity=".89" stroke-width="4" stroke-linecap="round"/>
+<ellipse cx="66" cy="36" rx="6" ry="2.2" fill="white" stroke="none"/>
+<circle cx="10" cy="59" r="5" fill="url(#tin)"/><circle cx="90" cy="59" r="5" fill="url(#tin)"/>
+</g>
  </defs></svg>
  <div class="draw-header">
   <button data-act="back" aria-label="Back to Coloring"></button>
@@ -22,7 +38,7 @@
     <path d="m48 23 15-4m-15 12 15-4m-15 12 11-3" stroke="#2088ed" stroke-width="4" stroke-linecap="round"/>
    </svg><span>Coloring<br>Book</span>
   </button>
-  <button data-act="fill" aria-label="Fill"></button><button data-act="erase" aria-label="Erase"></button>
+  <button data-act="erase" aria-label="Erase"></button>
   <button data-act="stickers" aria-label="Stickers"></button><button data-act="shapes" aria-label="Shapes"></button>
   <button data-act="effects" aria-label="Magic"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M11 53L41 23" stroke="#361683" stroke-width="13" stroke-linecap="round"/><path d="M11 53L41 23" stroke="#9ceaff" stroke-width="8" stroke-linecap="round"/><path d="M10 51L40 21" stroke="white" stroke-width="3"/><path d="M44 2L50 14L63 16L53 26L55 39L43 32L31 38L34 25L24 15L38 14Z" fill="#ffdc26" stroke="#a44300" stroke-width="2.5" stroke-linejoin="round"/><path d="M14 9L17 17L24 20L17 23L14 31L11 23L4 20L11 17ZM43 39L46 46L53 49L46 52L43 59L40 52L33 49L40 46Z" fill="white"/></svg>Magic</button><button data-act="text" aria-label="Text"></button>
   <button data-act="scenes" aria-label="Scenes"></button>
@@ -31,9 +47,9 @@
   <button data-act="clear" aria-label="Clear"></button><button data-act="save" aria-label="Save"></button>
  </div>
  <div id="draw-area"><canvas id="draw-paper" aria-label="Free Draw canvas"></canvas></div>
- <div class="draw-tray"><button data-act="size" aria-label="Stroke size"></button><div id="draw-colors"></div><button data-act="tools" aria-label="Drawing tools"></button></div>
+ <div class="draw-tray"><button data-act="size" aria-label="Stroke size"></button><button data-act="fill" hidden aria-label="Fill with design"></button><div id="draw-colors"></div><button data-act="tools" aria-label="Drawing tools"></button></div>
  <div id="draw-panel" hidden></div><div id="draw-note" role="status" hidden></div>
 </div>
 </main>
 <script src="animal-inks.js?v=1"></script><script src="designs.js?v=2"></script>
-<script src="free.js?v=10"></script></body></html>
+<script src="free.js?v=16"></script></body></html>

@@ -122,3 +122,44 @@ Not done or open:
 - Sorting games.
 - Parent phones / multi-device sync (needs a backend, see above).
 - Recorded letter sounds; hand-drawn Hidden Pictures scenes.
+
+## Coloring ideas for later
+
+These are options to revisit. Check the current editor before adding anything.
+For Free Draw, prioritize new ways to create and edit a project over expanding the tool catalog.
+
+### Free Draw builds to explore
+
+- **Make my own stickers.** Lasso a drawing, preview the cutout on a transparent
+  background and save it to the child's personal collection for reuse in other pictures.
+- **Build in layers.** Offer picture tabs for background, drawing and foreground.
+  Let kids hide or lock each part and erase only on the active layer. Check memory use
+  on iPad before adding full-size drawing surfaces.
+- **Group objects.** Let kids select several shapes, stickers or text objects and
+  move, duplicate, resize, lock or ungroup them together. Individual objects already
+  have Back and Front controls.
+- **Flipbook.** Duplicate a frame, move part of the picture, preview the previous
+  frame faintly and play the sequence at an adjustable speed.
+- **Picture history.** Let kids scrub through a saved drawing's replay and open a
+  chosen step as a new copy. Preserve the original and keep saving manual.
+- **Page setup.** Choose portrait, landscape or square, then crop or extend the paper
+  with a preview that shows what will be kept.
+
+### Other Coloring ideas
+
+- **Activities.** Color by Number, Color by Letter, Connect the Dots, Learn to Draw,
+  Finish the Picture, Trace and Color, Mystery Coloring, Sticker Scenes, Comic Creator
+  and a multi-page storybook with recorded narration.
+- **Personal coloring pages.** Let a parent turn a family photo into printable outlines.
+  Also explore printable line art made from children's own drawings.
+- **Tools and effects.** Smudge, airbrush, paint roller, glitter glue, chalk, stamp
+  roller, scratch art, magic reveal, string art and a color mixing palette.
+- **Controls.** Opacity, hold to straighten lines or clean up shapes, favorite tools,
+  hold to sample a color, and a way to hide the toolbars.
+- **Paper.** Construction paper, chalkboard, whiteboard, graph, lined, watercolor,
+  canvas, cardboard, wood, black, rainbow scratch paper and comic panels.
+- **Gallery.** Recently Deleted with recovery, albums, personal favorites, titles
+  with dictation, creation date and child's age, print, download, slideshow,
+  framed museum view, replay video export and per-picture sync status.
+- **Possible Coloring home layout.** Free Draw, Coloring Book, Color by Number,
+  Learn to Draw, Art Activities and My Gallery. Group smaller activities together.

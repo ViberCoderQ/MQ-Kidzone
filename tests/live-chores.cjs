@@ -45,6 +45,17 @@ async function test(){
  for(const prop of ['width','aspectRatio','top','left','backgroundImage'])assert.equal(a[prop],b[prop],prop)
  assert.match(read('store-intro.css'),/assets\/store-intro\/home-btn\.png/)
  home.click();assert.equal(homeVisits,1)
+ // The board fills the safe rectangle. Its scenery extends by the inset
+ // divided by the scene scale, without scaling the interactive area again.
+ for(const [vw,vh,top,side,bottom] of [[390,844,47,0,34],[393,852,59,0,34],[844,390,0,47,21],[932,430,0,59,21]]){
+  const width=vw-2*side,height=vh-top-bottom
+  Object.defineProperties(root,{clientWidth:{configurable:true,value:width},clientHeight:{configurable:true,value:height}})
+  await open()
+  const scene=query('#board-scene').style,scale=Number(scene.getPropertyValue('--board-scale'))
+  assert(Math.abs((parseFloat(scene.width)+2*side/scale)*scale-vw)<.01)
+  assert(Math.abs((parseFloat(scene.height)+(top+bottom)/scale)*scale-vh)<.01)
+  assert.equal(root.querySelectorAll('.chore-card').length,10)
+ }
  for(const [width,height] of [[1024,768],[768,1024],[390,844],[844,390],[1440,900],[1920,1080]]){
   Object.defineProperties(root,{clientWidth:{configurable:true,value:width},clientHeight:{configurable:true,value:height}})
   await open()
@@ -129,6 +140,6 @@ async function test(){
  assert(query('.custom-picture.replace-status .chore-state.waiting'))
  console.log('Prototype card rectangles, real statuses, customized price and image, reordered and centered cards passed')
  for(const el of root.querySelectorAll('use'))assert(query(el.getAttribute('href')))
- console.log('Chores: assignments, shared Home button, six viewport sizes, retry, double tap, parent rejection, approval, payment and refresh passed')
+ console.log('Chores: assignments, shared Home button, six viewport sizes, four iPhone safe areas, retry, double tap, parent rejection, approval, payment and refresh passed')
 }
 test().finally(()=>w.close())

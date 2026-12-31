@@ -248,3 +248,23 @@ html.is-ipad #home-screen #all-kids-open {
    is PIN-gated (js/all-kids-dashboard.js's open handler), so there's no separate locked state to
    show here the way there used to be. */
 #all-kids-screen .chore { cursor: pointer; }
+
+/* Landscape phones can be wider than the desktop artwork. Let the meadow
+   cover the viewport and reserve the safe area only around the controls. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #all-kids-screen .stage.desktop, #all-kids-screen .stage.ipad {
+    width: 100%; height: 100%; margin: 0;
+    padding: max(3px, env(safe-area-inset-top, 0px)) max(5px, env(safe-area-inset-right, 0px))
+             max(4px, env(safe-area-inset-bottom, 0px)) max(5px, env(safe-area-inset-left, 0px));
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    --photo: min(9.5cqw, 18cqh);
+    --row: max(9cqh, 4.2cqw);
+  }
+  #all-kids-screen .stage .titletext { font-size: min(2.8cqw, 5cqh); }
+  #all-kids-screen .all { right: 1cqw; bottom: auto; }
+  #all-kids-screen .panels {
+    padding: 2px 0 4px; max-height: none; min-height: 0; grid-auto-rows: 100%;
+  }
+  #all-kids-screen .panel { height: 100%; }
+}

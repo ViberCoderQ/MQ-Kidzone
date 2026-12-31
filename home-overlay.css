@@ -1,6 +1,11 @@
 /* The meadow and the touch targets share the viewport. home-overlay.js
    sizes the wooden sign separately from the sky and the activity rows. */
-#home-screen.kz-art-home { overflow: hidden; background: #54c7f3; isolation: isolate; }
+#home-screen.kz-art-home {
+  /* A hidden overflow container can retain a horizontal scroll offset when
+     Safari restores focus or rotates a previously wider screen. */
+  overflow: hidden; overflow: clip; background: #54c7f3; isolation: isolate;
+  width: 100%; height: 100dvh;
+}
 #home-screen.kz-art-home .home-inner {
   position: absolute; inset: 0; padding: 0; margin: 0; max-width: none;
 }

@@ -69,6 +69,7 @@ function createChoreBoard(screen) {
     const first = previous ? Math.round(scroll.scrollTop / previous.slotH) * previous.cols : 0;
     scene.style.width = box.sceneW + 'px';
     scene.style.height = box.sceneH + 'px';
+    scene.style.setProperty('--board-scale', String(box.scale));
     scene.style.transform = 'scale(' + box.scale + ')';
     const { cols, visible, slotH, slotW, cardScale } = box;
     const cells = list.children;
