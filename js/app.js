@@ -3459,6 +3459,30 @@
   const galleryGrid = document.getElementById('gallery-grid');
   const galleryScreen = document.getElementById('gallery-screen');
   const galleryEmptyHint = document.getElementById('gallery-empty-hint');
+  const gallerySyncStatus = document.getElementById('gallery-sync-status');
+  let personalGallery = null, syncingGallery = false;
+  function galleryVisible(id) {
+    return id && id === personalGallery && getActiveProfile()?.id === id &&
+      galleryScreen.classList.contains('active') && !document.hidden;
+  }
+  async function checkGallery() {
+    const id = personalGallery;
+    if (!galleryVisible(id) || syncingGallery === id) return;
+    syncingGallery = id;
+    gallerySyncStatus.textContent = 'Syncing pictures…';
+    try { await GallerySync.sync(id); }
+    finally { if (syncingGallery === id) syncingGallery = false; }
+  }
+  window.addEventListener('gallery-sync', ({ detail }) => {
+    if (!galleryVisible(detail.kid)) return;
+    if (detail.changed) fridge.refreshPictures(detail.kid);
+    if (!detail.pull && !detail.failed) return;
+    gallerySyncStatus.textContent = detail.failed ? 'On this device • Sync pending' : 'Synced';
+    galleryEmptyHint.textContent = detail.failed ? 'No local pictures. Waiting for sync.' : 'No saved artwork here yet.';
+  });
+  window.addEventListener('online', checkGallery);
+  document.addEventListener('visibilitychange', checkGallery);
+  setInterval(checkGallery, 45000);
   let galleryKind = 'all', galleryRequest = 0;
   const exitGallery = () => showScreen('coloring-screen');
   const fridge = createFridge(galleryScreen, galleryGrid, {
@@ -3473,6 +3497,8 @@
     galleryFamily = family;
   });
   document.getElementById('parent-fridge-btn').addEventListener('click', () => {
+    personalGallery = null;
+    gallerySyncStatus.textContent = '';
     galleryRequest++;
     showScreen('gallery-screen');
     fridge.openFamily();
@@ -3490,6 +3516,8 @@
 
   async function renderGalleryGrid() {
     const request = ++galleryRequest, profile = getActiveProfile();
+    personalGallery = null;
+    gallerySyncStatus.textContent = '';
     fridge.close();
     galleryEmptyHint.textContent = 'Loading artwork...';
     galleryEmptyHint.classList.remove('hidden');
@@ -3498,8 +3526,10 @@
       await galleryReady;
       const pieces = await loadGallery(profile.id);
       if (request !== galleryRequest || getActiveProfile()?.id !== profile.id || !galleryScreen.classList.contains('active')) return;
-      galleryEmptyHint.textContent = 'No saved artwork here yet.';
+      galleryEmptyHint.textContent = 'Checking other devices…';
       fridge.open(profile.id, pieces, galleryKind);
+      personalGallery = profile.id;
+      checkGallery();
     } catch (err) {
       if (request !== galleryRequest) return;
       console.error('Gallery error', err);

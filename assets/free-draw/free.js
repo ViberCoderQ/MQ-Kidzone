@@ -1785,6 +1785,22 @@ function createFreeDraw(){
  }
  function scenePicker(){
   menu('Choose a Scene')
+  if(session.recover&&!doc.ops.length&&!redo.length){
+   const label='Recover old drawing'
+   const recover=make('\u{1F5BC} '+label,()=>{
+    const owner=session
+    try{
+     const drawing=owner.recover()
+     start({...owner,choices:data,drawing,recover:null})
+    }catch(error){
+     console.warn('[Free Draw] recovery failed',error)
+     start({...owner,drawing:null})
+     note('Could not open the old drawing. It is still on this device.')
+    }
+   },panel,'primary')
+   recover.setAttribute('aria-label',label)
+   if(session.voice)recover.append(session.voice(label))
+  }
   const box=options()
   box.classList.add('scene-grid')
   for(const name of [...Object.keys(backgrounds),'Blank']){
@@ -4595,6 +4611,7 @@ function createFreeDraw(){
   const reason=error?.name||'Error'
   const messages={
    QuotaExceededError:'This device needs more space for the Gallery.',
+   TimeoutError:'The device took too long to confirm the save.',
    InvalidStateError:'The Gallery connection closed.',
    UnknownError:'The device could not write to the Gallery.',
    AbortError:'The Gallery save was interrupted.',
@@ -4636,6 +4653,10 @@ function createFreeDraw(){
     !['raster','scene','clear'].includes(o.kind)&&!o.remove&&!o.order).length
   const owner=session
   saving=true;root.inert=true
+  clearTimeout(timer)
+  const status=$('draw-note')
+  status.textContent='Saving picture…';status.hidden=false
+  button('save').setAttribute('aria-busy','true')
   try{
    const choices=data
    // The visible canvas already has the scene. Release scratch buffers before
@@ -4648,7 +4669,11 @@ function createFreeDraw(){
    console.error('[Free Draw] save failed',error)
    if(session===owner){saveProblem(error,page)}
    return
-  }finally{saving=false;root.inert=false}
+  }finally{
+   saving=false;root.inert=false
+   status.hidden=true
+   button('save').removeAttribute('aria-busy')
+  }
   if(session===owner){stop();owner.finish(true)}
  }
  const actions={

@@ -19,7 +19,7 @@ const FreeDraw = (() => {
             else fail();
           } catch { fail(); }
         };
-        frame.src = 'assets/free-draw/index.html?v=8';
+        frame.src = 'assets/free-draw/index.html?v=10';
       });
     }
     return loading;
@@ -57,10 +57,20 @@ const FreeDraw = (() => {
     try {
       const [api, stored, image] = await Promise.all([editor(), loadDrawingState(profile.id), pageImage(item)]);
       const { bookDrafts = {}, ...preferences } = stored.choices;
-      const state = { draft: item ? bookDrafts[item.id] ?? null : stored.draft };
+      // Pre-manual-save versions left one Free Draw autosave per child.
+      // Never render it automatically or replace it with an unrelated picture.
+      const state = { draft: item ? bookDrafts[item.id] ?? null : null };
+      const canRecover = !item && !piece && Array.isArray(stored.draft?.ops) && stored.draft.ops.length > 0;
+      let recoveredOps;
       const prefsKey = 'family-app.drawing-preferences.' + profile.id;
       Object.assign(preferences, getData(prefsKey, {}));
-      function project(choices) {
+      function project(choices, page) {
+        const savingRecovery = recoveredOps && page.ops.some(op => recoveredOps.has(op));
+        if (!savingRecovery && (!item || piece || !bookDrafts[item.id])) {
+          // Only update the draft store when consuming a recovered draft.
+          // Tool preferences have their own key.
+          return { profileId: profile.id, keepDrawingState: true };
+        }
         const pages = { ...bookDrafts };
         if (item && !piece) delete pages[item.id];
         return { profileId: profile.id, choices: { ...choices, bookDrafts: pages },
@@ -72,12 +82,17 @@ const FreeDraw = (() => {
       show();
       api.start({
         choices: preferences, item, image: () => image, drawing, fromGallery: !!piece,
+        recover: canRecover ? () => {
+          if (!current() || active !== api) throw new Error('Profile changed');
+          recoveredOps = new Set(stored.draft.ops);
+          return stored.draft;
+        } : null,
         voice: label => Voice.button(label),
         preferences: choices => setData(prefsKey, choices),
         async save(canvas, page, edits, choices) {
           if (!current() || active !== api) throw new Error('Profile changed');
           const saved = await saveDrawingProject(profile.id, sourceId, canvas, page,
-            project(choices));
+            project(choices, page), sourceId ? piece : null);
           setData(prefsKey, choices);
           if (current() && edits > 0) {
             try { await reward(profile, saved, edits); }

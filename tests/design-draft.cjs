@@ -24,6 +24,7 @@ w.HTMLCanvasElement.prototype.getContext=function(){
   get:(t,k)=>t[k]??(()=>{})
  })
 }
+w.HTMLCanvasElement.prototype.toBlob=undefined // browser fallback path
 w.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,AA=='
 w.eval('animal-inks designs free'.split(' ').map(f=>read('assets/free-draw/'+f+'.js')).join('\n;\n'))
 const rows=new Map()
@@ -144,6 +145,14 @@ async function test(){
  assert.equal(sheet.ops.at(-1).inside.runs.length,39*3)
  act('back');click('Leave without saving')
  boxed=false
+ let recoveries=0
+ const recovered={w:320,h:200,ops:[{kind:'scene',name:'Fields',illustrated:true}]}
+ w.drawingEditor.start({...options,drawing:null,recover:()=>{recoveries++;return recovered}})
+ assert.equal(recoveries,0)
+ act('scenes');click('Recover old drawing')
+ assert.equal(recoveries,1)
+ assert.equal(d.querySelector('[data-act=undo]').disabled,false)
+ act('back')
  w.drawingEditor.start({...options,drawing:null})
  act('back')
  assert(d.getElementById('freedraw').hidden)

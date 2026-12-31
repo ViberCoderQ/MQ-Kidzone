@@ -66,8 +66,10 @@ async function refreshKidsCache() {
   if (!familyId) { kidsCache = []; return true; }
   const { data, error } = await supabaseClient
     .from('kids').select('*').eq('family_id', familyId).order('created_at');
+  if (familyId !== ParentAuth.getFamilyId()) return true;
   if (error) { console.error('[Profiles] could not load kids from Supabase:', error); return false; }
   kidsCache = (data || []).map(rowToProfile);
+  if (typeof GallerySync !== 'undefined') GallerySync.resume();
   return true;
 }
 

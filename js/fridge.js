@@ -460,6 +460,7 @@ function createFridge(studio,gallery,host,exit){
   if(door&&current.note)hint(current.note)
   if(door){rail.scrollTop=0;drawer(!current.parent&&!current.pins.length);tray.hidden=current.parent}
   render();measureLines();arrows()
+  if(!door&&current?.syncWaiting)refreshPictures(current.profileId)
  }
  function dismiss(){
   if(opened){
@@ -471,6 +472,35 @@ function createFridge(studio,gallery,host,exit){
   mount.classList.remove('fridge-dialog')
   artistBar.inert=false
   header.inert=filters.inert=gallery.inert=rail.inert=tray.inert=false
+  if(current?.syncWaiting&&!onDoor)refreshPictures(current.profileId)
+ }
+ async function refreshPictures(id){
+  const state=current
+  if(!owns(state)||state.profileId!==id||state.parent)return
+  state.syncWaiting=true
+  if(opened||onDoor||gesture||state.refreshing)return
+  state.refreshing=true
+  try{
+   state.syncWaiting=false
+   const pieces=await loadGallery(id)
+   if(!owns(state))return
+   if(opened||onDoor||gesture){state.syncWaiting=true;return}
+   const offset=gallery.scrollLeft
+   const ids=new Set(pieces.map(p=>p.id))
+   for(const [key,card] of cards){
+    if(!card.remote&&!ids.has(key)){card.remove();cards.delete(key)}
+   }
+   for(const piece of pieces){
+    const old=cards.get(piece.id)
+    if(old&&old.page._edit===piece._edit)continue
+    old?.remove()
+    register(piece)
+   }
+   for(const piece of pieces)gallery.append(cards.get(piece.id))
+   filter(state.kind);gallery.scrollLeft=offset
+   refreshFamily()
+  }catch(error){if(owns(state))hint('Reopen the Gallery to refresh pictures.')}
+  finally{state.refreshing=false}
  }
  function view(id){
   const fig=cards.get(id),pin=pinFor(id)
@@ -522,7 +552,7 @@ function createFridge(studio,gallery,host,exit){
   action('\ud83d\udcc4 Copy','Open a copy',()=>edit(true))
   if(onDoor)return // Originals can only be deleted from the child's personal Gallery.
   const del=action('\ud83d\uddd1 Delete','Delete drawing',async()=>{
-   if(!active()||!confirm('Delete this drawing from the Gallery and fridge?'))return
+   if(!active()||!confirm('Delete this drawing from the Gallery and fridge on all devices?'))return
    del.disabled=true
    try{
     await deleteArtworkFromGallery(session.profileId,id)
@@ -890,6 +920,6 @@ function createFridge(studio,gallery,host,exit){
   return false
  }
  close()
- return {open,close,back,filter,openFamily:()=>familyView(true)}
+ return {open,close,back,filter,refreshPictures,openFamily:()=>familyView(true)}
 }
 

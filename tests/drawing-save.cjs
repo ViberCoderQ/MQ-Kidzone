@@ -1,4 +1,4 @@
-// Drive the real editor's Save button and Gallery code without touching user data.
+﻿// Drive the real editor's Save button and Gallery code without touching user data.
 const fs=require('node:fs'),assert=require('node:assert/strict')
 const {JSDOM}=require(require.resolve('jsdom',{paths:[__dirname,__dirname+'/../../Quest Review/qa']}))
 const read=path=>fs.readFileSync(__dirname+'/../'+path,'utf8')
@@ -13,13 +13,18 @@ w.HTMLCanvasElement.prototype.getContext=function(){
   get:(t,k)=>t[k]??(()=>{})
  })
 }
-w.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,AA=='
+const exportsSeen=[]
+w.HTMLCanvasElement.prototype.toBlob=function(callback,type){
+ exportsSeen.push([this.width,this.height,type])
+ w.setTimeout(()=>callback(new w.Blob([type==='image/jpeg'?'small':'longer preview'],{type})),1)
+}
+w.HTMLCanvasElement.prototype.toDataURL=()=>{throw Error('Synchronous encoding used')}
 w.eval('animal-inks designs free'.split(' ').map(f=>read('assets/free-draw/'+f+'.js')).join('\n;\n'))
 const rows=new Map()
 let saved=false,failSave=true
 w.db={transaction:()=>({objectStore:name=>({put(value){rows.set(name+ (value.id||value.profileId),structuredClone(value))},get(id){return rows.get(name+id)}})})}
 w.eval(read('js/gallery.js')+'\nopenGalleryDb=async()=>db;txDone=async()=>{};idbRequest=async req=>req;window.saveProject=saveDrawingProject')
-const wait=()=>new Promise(r=>setTimeout(r,25))
+const wait=()=>new Promise(r=>setTimeout(r,65))
 async function test(){
  const page={w:1600,h:940,ops:[]}
  w.drawingEditor.start({drawing:page,choices:{},item:null,persist:async()=>{},
@@ -50,6 +55,8 @@ async function test(){
  assert(recovery('Download picture'))
  failSave=false
  recovery('Try again').click()
+ assert.equal(d.getElementById('draw-note').textContent,'Saving picture\u2026')
+ d.querySelector('[data-act=save]').click()
  await wait()
  assert(saved,d.getElementById('draw-note').textContent)
  assert.equal(rows.size,2)
@@ -66,7 +73,7 @@ async function test(){
  const retry=await w.saveProject('one',null,pad,page,state)
  assert.equal(tries,2)
  assert.equal(retry.drawing.ops[0].name,'Space')
- pad.toDataURL=type=>type==='image/jpeg'?'data:image/jpeg;base64,AA==':'data:image/png;base64,AAAAAAAAAAAAAA=='
+ pad.width=1600;pad.height=940
  w.db.transaction=()=>{
   if(++tries===3)throw new w.DOMException('full','QuotaExceededError')
   return tx()
@@ -74,7 +81,24 @@ async function test(){
  const compact=await w.saveProject('one',null,pad,page,state)
  assert(compact.dataUrl.startsWith('data:image/jpeg'))
  assert.equal(compact.drawing.ops[1].kind,'pen')
+ assert.deepEqual(exportsSeen.at(-1),[960,564,'image/jpeg'])
+ assert.equal(compact.drawing.w,1600)
+ const nativeTimeout=w.setTimeout.bind(w)
+ w.setTimeout=(fn,ms,...args)=>nativeTimeout(fn,ms===15000?15:ms,...args)
+ let late,aborts=0
+ const originalBlob=pad.toBlob
+ pad.toBlob=cb=>{late=cb}
+ const total=rows.size
+ await assert.rejects(w.saveProject('one',null,pad,page,state),{name:'TimeoutError'})
+ late(new w.Blob(['late'],{type:'image/png'}))
+ await wait()
+ assert.equal(rows.size,total,'a late preview must not write')
+ pad.toBlob=originalBlob
+ w.db.transaction=()=>({abort(){aborts++},objectStore:()=>({put(){}})})
+ w.eval('txDone=()=>new Promise(()=>{})')
+ await assert.rejects(w.saveProject('one',null,pad,page,state),{name:'TimeoutError'})
+ assert.equal(aborts,1)
+ console.log('Async encoding, double tap, stalled preview and stalled transaction passed.')
  console.log('Space scene save, quota warning, retry, connection recovery, smaller preview and editable steps passed.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>w.close())
-

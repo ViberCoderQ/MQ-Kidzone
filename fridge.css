@@ -13,6 +13,8 @@
 #gallery-screen.collection #gallery-title{
  font-size:min(7vh,6.8vw);font-weight:1000;letter-spacing:-.055em;white-space:nowrap
 }
+#gallery-sync-status{position:absolute;left:50%;bottom:0;transform:translateX(-50%);white-space:nowrap;font-size:clamp(11px,1.6vh,16px);font-weight:700;color:#183857;background:#ffffffed;padding:1px 9px;border-radius:12px}
+#gallery-sync-status:empty,#gallery-screen.on-fridge #gallery-sync-status{display:none}
 #gallery-screen.collection #gallery-back-btn.return,#gallery-screen.collection button.ice-btn,#gallery-screen.collection .ice-page{
  background:linear-gradient(#65deff,#127bff 42%,#024acb 60%,#152da1);color:white;
  font-weight:1000;text-shadow:0 .09em .1em #09206b;cursor:pointer;
