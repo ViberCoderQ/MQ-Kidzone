@@ -249,7 +249,7 @@ async function test(){
  assert(highlighter.globalAlpha>0&&highlighter.globalAlpha<1)
  // A dense stroke must use one connected path per layer. Extra input
  // samples must never produce extra translucent caps at the joins.
- for(const [name,layers] of [['Markers',1],['Crayons',3],['Colored Pencils',2],['Chalk',2],['Brushes',4]]){
+ for(const [name,layers] of [['Markers',1],['Crayons',2],['Colored Pencils',2],['Chalk',2],['Brushes',4]]){
   act('tools');click(name)
   paths.length=0
   const widths=[],previousTranslate=highlighter.translate
@@ -264,13 +264,18 @@ async function test(){
   highlighter.translate=previousTranslate
   const stroke=blank.ops.at(-1)
   assert(stroke.continuous && stroke.medium===name)
+  assert.equal(!!stroke.waxGrain,name==='Crayons')
   assert.equal(paths.length,layers*2,name+' tap and final frame only')
   for(const path of paths.slice(-layers)){
    assert.equal(path.filter(step=>step[0]==='move').length,1)
    if(rounded){
     assert.equal(path.filter(step=>step[0]==='curve').length,stroke.pts.length-1)
     assert.deepEqual(path.at(-1).slice(1),Array.from(stroke.pts.at(-1)))
-    assert(widths.every(w=>w>=stroke.size*.9 && w<=stroke.size*1.1))
+    if(name==='Crayons'){
+     const [edge,body]=widths.slice(-2)
+     assert(edge>stroke.size && edge<=stroke.size+3.00001)
+     assert(body<stroke.size && body>=stroke.size*.9)
+    }else assert(widths.every(w=>w>=stroke.size*.9 && w<=stroke.size*1.1))
    }else assert.equal(path.filter(step=>step[0]==='line').length,stroke.pts.length)
   }
  }

@@ -7,19 +7,26 @@ const FreeDraw = (() => {
   function editor() {
     if (!loading) {
       loading = new Promise((resolve, reject) => {
+        const cleanup = () => {
+          clearTimeout(timer);
+          frame.onload = frame.onerror = null;
+        };
         const fail = () => {
+          cleanup();
           loading = null;
           reject(new Error('The drawing tools could not load.'));
         };
+        const timer = setTimeout(fail, 15000);
         frame.onerror = fail;
         frame.onload = () => {
           try {
             const api = frame.contentWindow?.drawingEditor;
-            if (api) resolve(api);
+            if (api) { cleanup(); resolve(api); }
+            else if (frame.contentWindow?.location?.href === 'about:blank') return;
             else fail();
           } catch { fail(); }
         };
-        frame.src = 'assets/free-draw/index.html?v=24';
+        frame.src = 'assets/free-draw/index.html?v=26';
       });
     }
     return loading;
@@ -27,13 +34,13 @@ const FreeDraw = (() => {
 
   async function drawingFor(piece, state) {
     if (!piece) return state.draft;
-    if (piece.drawing) return openDrawingSteps(structuredClone(piece.drawing));
+    if (piece.drawing) return openDrawingSteps(typeof structuredClone === 'function' ? structuredClone(piece.drawing) : JSON.parse(JSON.stringify(piece.drawing)));
     // Previously saved Free Draw pictures contain only pixels. Retain them
     // as a centered bottom layer underneath new, editable marks.
     if (!piece.dataUrl.startsWith('data:image/')) throw new Error('Invalid drawing');
     const image = new Image();
     image.src = piece.dataUrl;
-    await image.decode();
+    await waitForGallery(image.decode());
     const w = image.naturalWidth, h = image.naturalHeight;
     return { w, h, ops: [{ kind: 'raster', src: piece.dataUrl, w, h }] };
   }
@@ -42,7 +49,7 @@ const FreeDraw = (() => {
     if (!item) return null;
     const image = new Image();
     image.src = item.src;
-    await image.decode();
+    await waitForGallery(image.decode());
     return image;
   }
 
@@ -55,7 +62,10 @@ const FreeDraw = (() => {
     const current = () => profile.id === getActiveProfile()?.id;
     const sourceId = piece && !asCopy ? piece.id : null;
     try {
-      const [api, stored, image] = await Promise.all([editor(), loadDrawingState(profile.id), pageImage(item)]);
+      const [api, stored, image] = await Promise.all([editor(), loadDrawingState(profile.id).catch(err => {
+        console.warn('[Free Draw] local drafts unavailable', err);
+        return { unavailable: true, choices: {}, draft: null };
+      }), pageImage(item)]);
       const { bookDrafts = {}, ...preferences } = stored.choices;
       // Pre-manual-save versions left one Free Draw autosave per child.
       // Never render it automatically or replace it with an unrelated picture.
@@ -104,9 +114,10 @@ const FreeDraw = (() => {
           if (current()) finish(saved, library);
         }
       });
+      if (stored.unavailable) notify('Local drafts could not load. If saving fails, use Download Picture.');
     } catch (err) {
       console.error('[Free Draw] opening failed', err);
-      if (active) { active = null; finish(false); }
+      if (active) { loading = null; active = null; finish(false); }
       notify(item ? 'Could not open this page. Please try again.' : 'Could not open Free Draw. Please try again.');
     } finally { opening = false; }
   }

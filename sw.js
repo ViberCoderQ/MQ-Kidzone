@@ -1,7 +1,7 @@
 ﻿// Offline support. "Network first": when the iPad is online it always gets the newest files
 // from Netlify (so a new deploy shows up right away), and a copy of each file is kept. When it's
 // offline, the kept copy is used instead, so the app still opens and works.
-const CACHE = 'family-app-v229-magic-preview';
+const CACHE = 'family-app-v231-crayon';
 const CORE = [
   './',
   'index.html',
@@ -182,7 +182,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('family-app-') && k !== CACHE).map((k) => caches.delete(k))))
+      .catch(err => console.warn('[SW] old cache cleanup failed', err))
       .then(() => self.clients.claim())
   );
 });
@@ -195,81 +196,64 @@ self.addEventListener('fetch', (event) => {
   // The photo editor's save check must always hit the real file, never a kept copy.
   if (url.searchParams.has('_verify') || req.cache === 'reload') return;
 
-  // Static art (backgrounds, icons, the pig's sprites) -- cache first, not network first. These
-  // never change in place: a real content change always comes with either a bumped "?v=NN" query
-  // string or a bumped CACHE constant above (which deletes every old entry on activate), so once
-  // a given URL has been fetched once, it's safe to keep serving it from the cache forever without
-  // re-checking the network -- which is what makes a second visit to any screen, even after the
-  // whole app has been fully closed and reopened, show up instantly instead of re-fetching and
-  // re-decoding the same image over again. This was the actual cause of the "every screen is slow
-  // the first time, every time" feeling: everything below used to go through the network-first
-  // path meant for index.html/JS/CSS (where "always get the newest" matters and files are small
-  // enough that re-checking costs nothing), including images that never change and can be large.
-  if ((req.destination === 'image') && (url.pathname.includes('/assets/') || url.pathname.includes('/icons/'))) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      const hit = await cache.match(req);
-      if (hit) return hit;
-      try {
-        const fresh = await fetch(req);
-        if (fresh && fresh.ok) cache.put(req, fresh.clone());
-        return fresh;
-      } catch (err) {
-        const anyVersion = await cache.match(req, { ignoreSearch: true });
-        if (anyVersion) return anyVersion;
-        throw err;
-      }
-    })());
-    return;
-  }
+  const art = req.destination === 'image' &&
+    (url.pathname.includes('/assets/') || url.pathname.includes('/icons/'));
+  const music = url.pathname.includes('/music/') && url.pathname.endsWith('.html');
+  const coloring = /\/(assets\/(free-draw|coloring|templates)\/|js\/(free-draw|gallery|book)\.js|coloring-menu\.css|book\.css)/.test(url.pathname);
 
-  // Music (Beta 1): each of these files is tens of MB (embedded artwork/audio baked in as base64
-  // by the supplied package, not yet split into separately-cacheable assets -- see music/*.html's
-  // own comments). They have no "?v=NN" of their own (plain relative src, not a versioned script
-  // tag), so same as icons/assets below, a CACHE bump is what invalidates them when they change.
-  // Without this rule they'd fall through to the network-first path meant for small app code,
-  // meaning every single time a kid opened the Music section, the browser would re-download the
-  // full file (up to ~57MB for the Recording Studio) over the network -- the same "every screen
-  // slow to render" bug class already fixed for images below, just much more expensive here.
-  if (url.pathname.includes('/music/') && url.pathname.endsWith('.html')) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      const hit = await cache.match(req);
-      if (hit) return hit;
-      try {
-        const fresh = await fetch(req);
-        if (fresh && fresh.ok) cache.put(req, fresh.clone());
-        return fresh;
-      } catch (err) {
-        const anyVersion = await cache.match(req, { ignoreSearch: true });
-        if (anyVersion) return anyVersion;
-        throw err;
-      }
-    })());
-    return;
-  }
-
-  // Everything else (the HTML shell, JS, CSS, manifest) -- network first, unchanged: always get
-  // the newest file when online, so a new deploy shows up right away without a stale cache ever
-  // masking it; only fall back to the kept copy when actually offline.
-  event.respondWith((async () => {
+  // A cache lookup can succeed even when WebKit cannot read the underlying
+  // file. Read Coloring bytes before respondWith commits to the cached copy.
+  async function cached(ignoreSearch = false) {
     try {
-      const fresh = await fetch(req);
-      if (fresh && fresh.ok) {
-        const cache = await caches.open(CACHE);
-        cache.put(req, fresh.clone());
+      const cache = await caches.open(CACHE);
+      const hit = await cache.match(req, { ignoreSearch });
+      if (!hit || !coloring) return hit;
+      try {
+        const bytes = await hit.arrayBuffer();
+        const headers = new Headers(hit.headers);
+        headers.delete('content-encoding');
+        headers.delete('content-length');
+        return new Response(bytes, { status: hit.status, headers });
+      } catch (err) {
+        if (!ignoreSearch) await cache.delete(req).catch(() => {});
+        console.warn('[SW] unreadable Coloring file', url.pathname, err);
+      }
+    } catch (err) {
+      console.warn('[SW] offline copy unavailable', err);
+    }
+  }
+
+  // Cache writes are optional. Never discard a successful network response
+  // because the device failed to open or write its offline storage.
+  let write;
+  const response = (async () => {
+    if (art || music) {
+      const hit = await cached();
+      if (hit) return hit;
+    }
+    try {
+      // Bypass the browser disk cache too when loading the editor.
+      const fresh = coloring ? await fetch(req, { cache: 'no-store' }) : await fetch(req);
+      if (fresh.ok && fresh.status !== 206) {
+        try {
+          const copy = fresh.clone();
+          write = caches.open(CACHE).then(cache => cache.put(req, copy))
+            .catch(err => console.warn('[SW] offline copy skipped', err));
+        } catch (err) { console.warn('[SW] copy failed', err); }
       }
       return fresh;
     } catch (err) {
-      const cache = await caches.open(CACHE);
-      // Exact match first, then the same file ignoring "?v=58"-style version tags.
-      const hit = (await cache.match(req)) || (await cache.match(req, { ignoreSearch: true }));
+      const hit = await cached() || await cached(true);
       if (hit) return hit;
-      if (req.mode === 'navigate') {
-        const page = (await cache.match('index.html')) || (await cache.match('./'));
+      // The main app is not a valid substitute for the editor iframe.
+      if (!coloring && req.mode === 'navigate') {
+        const cache = await caches.open(CACHE);
+        const page = await cache.match('index.html') || await cache.match('./');
         if (page) return page;
       }
       throw err;
     }
-  })());
+  })();
+  event.respondWith(response);
+  event.waitUntil(response.then(() => write, () => {}));
 });

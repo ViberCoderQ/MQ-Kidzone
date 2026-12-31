@@ -66,7 +66,10 @@
     // The pig's own asset set (biggest single chunk, ~17MB) starts in parallel with tier 1's
     // images rather than ahead of or behind them -- it's fetched via its own module (pig-
     // clerk.js's `imgs`/`assetsPromise`), not raw <img> tags, so it can't share this file's pool.
-    if (window.PigClerk) window.PigClerk.preload();
+    // Skip it on iPad: decoding ~17MB of shop sprites during sign-in competes with the drawing
+    // canvas there. The backgrounds below stay on, since iPad is this module's main target --
+    // see the file header for the hitch this whole module exists to avoid.
+    if (window.PigClerk && !isIpad()) window.PigClerk.preload();
     for (const tier of TIERS) await runPool(tier, 3);
   }
 

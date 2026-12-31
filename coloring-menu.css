@@ -32,8 +32,17 @@
 #art-choices article { position: relative; aspect-ratio: 504/542; min-width: 0; filter: drop-shadow(0 .7vmin .4vmin #17261065); }
 /* Each tile uses a precise crop of the original 1672 by 941 sprite. */
 #art-choices .art-choice {
-  width: 100%; height: 100%; border-radius: 21% / 19.5%;
+  width: 100%; height: 100%; border-radius: 21% / 19.5%; font-size: 0;
   background: url('assets/coloring/studio-symbols.png') var(--tile-x) 64.16040100250626% / 331.74603174603175% 173.61623616236162% no-repeat;
+}
+#art-choices.waiting-art .art-choice {
+  background: #115caf; color: white; padding: 12%; font-size: clamp(16px, 3vw, 32px);
+  box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 8px #ffcb33;
+}
+#art-choices.waiting-art .art-sound { background: url(assets/chores/audio-button.png) center / contain no-repeat; }
+@supports not (aspect-ratio: 1 / 1) {
+  #art-choices article::before { content: ''; display: block; padding-top: 107.54%; }
+  #art-choices .art-choice { position: absolute; top: 0; left: 0; }
 }
 #nav-free-draw { --tile-x: 5.565068493150685%; }
 #nav-coloring-book { --tile-x: 49.91438356164384%; }

@@ -18,7 +18,7 @@ let galleryDbPromise = null;
 
 function openGalleryDb() {
   if (galleryDbPromise) return galleryDbPromise;
-  galleryDbPromise = new Promise((resolve, reject) => {
+  const connection = new Promise((resolve, reject) => {
     const req = indexedDB.open(GALLERY_DB_NAME, GALLERY_DB_VERSION);
     req.onblocked = () => {
       window.alert('Close other Kid Zone tabs so the Gallery can finish updating. Your saved pictures will stay here.');
@@ -33,15 +33,16 @@ function openGalleryDb() {
     };
     req.onsuccess = () => {
       const db = req.result;
-      const connection = galleryDbPromise;
       const forget = () => { if (galleryDbPromise === connection) galleryDbPromise = null; };
       db.onversionchange = () => { db.close(); forget(); };
       db.onclose = forget;
       resolve(db);
     };
-    req.onerror = () => { galleryDbPromise = null; reject(req.error); };
+    req.onerror = () => { reject(req.error); };
   });
-  return galleryDbPromise;
+  galleryDbPromise = connection;
+  connection.catch(() => { if (galleryDbPromise === connection) galleryDbPromise = null; });
+  return connection;
 }
 
 function idbRequest(req) {
@@ -214,8 +215,14 @@ const galleryReady = migrateLegacyGalleries().catch((err) => {
 
 // Keep previously saved drafts readable until the child saves the picture.
 async function loadDrawingState(profileId) {
-  const db = await openGalleryDb();
-  const state = await idbRequest(db.transaction(DRAWING_STATE).objectStore(DRAWING_STATE).get(profileId));
+  const connection = openGalleryDb();
+  const forget = () => { if (galleryDbPromise === connection) galleryDbPromise = null; };
+  const db = await waitForGallery(connection, forget, 4000);
+  const tx = db.transaction(DRAWING_STATE);
+  const state = await waitForGallery(idbRequest(tx.objectStore(DRAWING_STATE).get(profileId)), () => {
+    forget();
+    tx.abort();
+  }, 4000);
   return state || { profileId, draft: null, choices: {} };
 }
 

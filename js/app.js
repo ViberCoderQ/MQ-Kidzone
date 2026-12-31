@@ -26,6 +26,15 @@
   // ---- screen navigation ----
   const screens = Array.from(document.querySelectorAll('.screen'));
   function showScreen(id) {
+    if (id === 'coloring-screen') {
+      // Keep real buttons available even when a tablet can't decode the menu art.
+      const choices = document.getElementById('art-choices');
+      if (choices?.classList.contains('waiting-art')) {
+        const image = new Image();
+        image.onload = () => choices.classList.remove('waiting-art');
+        image.src = 'assets/coloring/studio-symbols.png';
+      }
+    }
     if (id !== 'gallery-screen' && document.getElementById('gallery-screen').classList.contains('active')) {
       galleryRequest++;
       fridge.close();
@@ -354,6 +363,7 @@
   function openSection(sec) {
     if (sec.id === 'coloring') {
       showScreen('coloring-screen');
+
       return;
     }
     if (sec.id === 'chores') { KidRewards.openChores(); return; }

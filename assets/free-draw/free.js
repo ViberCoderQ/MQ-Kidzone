@@ -749,7 +749,8 @@ function createFreeDraw(){
  // Clear and Replace are undoable during editing, but earlier pages are
  // never needed to render the current sheet or save the current picture.
  function pageOps(ops){
-  const i=ops.findLastIndex(o=>o.kind==='scene'||o.kind==='clear')
+  let i=ops.length-1
+  while(i>=0&&ops[i].kind!=='scene'&&ops[i].kind!=='clear')i--
   if(i<0)return ops
   const first=ops[i].kind==='clear'?i+1:i
   return first?ops.slice(first):ops
@@ -2005,7 +2006,7 @@ function createFreeDraw(){
    const drift=.29*s*Math.cos(phase)
    return t=>{
     const offset=drift+t*width,tip=(i===0&&start?1:i===nodes.length-1&&end?-1:0)
-    const notch=tip*Math.min(s*.42,(nodes.at(-1)[2]-nodes[0][2])*.28)*(1-Math.abs(t))
+    const notch=tip*Math.min(s*.42,(nodes[nodes.length-1][2]-nodes[0][2])*.28)*(1-Math.abs(t))
     return [x-Math.sin(angle)*offset+Math.cos(angle)*notch,y+Math.cos(angle)*offset+Math.sin(angle)*notch]
    }
   })
@@ -2016,9 +2017,9 @@ function createFreeDraw(){
      const [x,y]=points[i],b=points[i+1]
      p.quadraticCurveTo(x,y,(x+b[0])/2,(y+b[1])/2)
     }
-    p.lineTo(...points.at(-1))
+    p.lineTo(...points[points.length-1])
    }
-   const first=sections[0],last=sections.at(-1)
+   const first=sections[0],last=sections[sections.length-1]
    p.moveTo(...first(lo));edge(sections.map(f=>f(lo)))
    if(lo<0&&hi>0)p.lineTo(...last(0))
    p.lineTo(...last(hi));edge(sections.map(f=>f(hi)).reverse())
@@ -2049,7 +2050,7 @@ function createFreeDraw(){
   }
   r.length=total
   const tail=r.nodes.slice()
-  if(total-tail.at(-1)[2]>.001)tail.push([x,y,total])
+  if(total-tail[tail.length-1][2]>.001)tail.push([x,y,total])
   r.tip=tail.length>1?ribbonStrip(tail,r.back,!r.pieces.length,true,s):null
  }
  function drawRibbon(c,o,r){
@@ -2185,7 +2186,7 @@ function createFreeDraw(){
   if(!len)return
   const angle=Math.atan2(dy,dx)
   // Use a short chord to keep the nose steady on tiny changes in direction.
-  const anchor=(o.snake||leadingPens.has(o.effect))&&t.nodes.at(-2)
+  const anchor=(o.snake||leadingPens.has(o.effect))&&t.nodes[t.nodes.length-2]
   t.tip=[...b,anchor&&Math.hypot(b[0]-anchor[0],b[1]-anchor[1])>.2*o.size?
    Math.atan2(b[1]-anchor[1],b[0]-anchor[0]):angle]
   if(!t.started){t.nodes[0][2]=angle;t.started=true}
@@ -2353,7 +2354,7 @@ function createFreeDraw(){
    drawExtra(ctx,o,job.freshLine,{nodes:t.nodes,net:t.freshNet},null,0)
   }
   job.freshLine=new Path2D()
-  job.freshLine.moveTo(...o.pts.at(-1))
+  job.freshLine.moveTo(...o.pts[o.pts.length-1])
   t.freshNet=new Path2D()
  }
  // The union of the reflected rectangles is the same in each mirror's
@@ -2831,15 +2832,50 @@ function createFreeDraw(){
  // circles. Draw each layer once along the whole path, with fixed paper grain.
  const continuousMedia=new Set(['Crayons','Colored Pencils','Markers','Brushes','Chalk'])
  const inkPatterns=new Map()
- function pigmentPattern(c,o){
-  const chalk=o.medium==='Chalk',brush=o.medium==='Brushes',wax=o.medium==='Crayons',key=o.medium+o.color
+ // Shared paper coordinates keep the grain still through live redraws, undo
+ // and replay. Wrap each skip across the tile, including its tapered ends.
+ let crayonPaper
+ function crayonTexture(){
+  const body=new Uint8ClampedArray(256*256),edge=new Uint8ClampedArray(body.length)
+  let seed=7113
+  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+  for(let i=0;i<body.length;i++){
+   body[i]=rand()<.022?20:226+rand()*40
+   edge[i]=rand()<.47?0:100+rand()*155
+  }
+  // Short paper flecks mingle with longer, broken diagonal wax marks.
+  for(let j=0;j<1140;j++){
+   const long=j<220,x=rand()*256,y=rand()*256
+   const length=long?9+rand()*27:1+rand()*4
+   const angle=-.72+(rand()-.5)*(long ? .43 : 1.4)
+   const dx=Math.cos(angle),dy=Math.sin(angle)
+   const radius=.65+rand()*1.12,bend=(rand()-.5)*length*.13
+   for(let k=0;k<=length;k++){
+    const t=k/length,bulge=4*t*(1-t),off=bend*bulge
+    const u=x+k*dx-off*dy,v=y+k*dy+off*dx
+    const r=radius*(.38+.62*bulge)*(.7+rand()*.6)
+    if(long&&rand()<.13)continue
+    for(let b=Math.floor(v-r);b<=v+r+1;b++)for(let a=Math.floor(u-r);a<=u+r+1;a++){
+     const d=Math.sqrt((a-u)**2+(b-v)**2)
+     if(d>=r+.45)continue
+     const i=(b&255)*256+(a&255)
+     body[i]=Math.min(body[i],255*Math.max(0,d-r+.55))
+     edge[i]=Math.min(edge[i],body[i])
+    }
+   }
+  }
+  return {body,edge}
+ }
+ function pigmentPattern(c,o,part=''){
+  const chalk=o.medium==='Chalk',brush=o.medium==='Brushes',wax=o.medium==='Crayons',key=o.medium+o.color+part
   if(inkPatterns.has(key))return inkPatterns.get(key)
   const paper=document.createElement('canvas')
   const n=brush||wax?256:96
   paper.width=paper.height=n
   const g=paper.getContext('2d'),img=g.createImageData(n,n)
   const [red,green,blue]=rgb(o.color)
-  if(brush||wax)washPaper??=paperTexture()
+  if(part)crayonPaper??=crayonTexture()
+  else if(brush||wax)washPaper??=paperTexture()
   let seed=421
   for(let i=0;i<img.data.length;i+=4){
    if(brush){
@@ -2853,7 +2889,8 @@ function createFreeDraw(){
    seed=(Math.imul(seed,1664525)+1013904223)>>>0
    const grain=seed/4294967296
    img.data[i]=red;img.data[i+1]=green;img.data[i+2]=blue
-   if(wax){
+   if(part)img.data[i+3]=crayonPaper[part][i>>2]
+   else if(wax){
     // Wax catches on the raised paper and skips a few recessed fibers.
     // Use the same texture on every pass so the grain stays still.
     const tooth=washPaper[i>>2]
@@ -2893,6 +2930,11 @@ function createFreeDraw(){
     return layer(1.28,.72,pigmentPattern(c,o))
    }
    if(o.medium==='Crayons'){
+    if(o.waxGrain){
+     const fringe=Math.min(.16,3/o.size)
+     layer(1+fringe,.87,pigmentPattern(c,o,'edge'))
+     return layer(1-fringe*.55,1,pigmentPattern(c,o,'body'))
+    }
     const wax=pigmentPattern(c,o)
     layer(1.06,.28,wax)
     layer(1,.72,wax)
@@ -3219,7 +3261,7 @@ function createFreeDraw(){
    }
    next-=len
   },finish(){
-   if(!drops.length)add(...o.pts.at(-1))
+   if(!drops.length)add(...o.pts[o.pts.length-1])
    return drops
   }}
  }
@@ -3689,7 +3731,7 @@ function createFreeDraw(){
   })
  }
  function fireworkBurst(c,o,t){
-  const [x,y]=o.pts.at(-1),s=Math.max(3,o.size),colors=o.blend
+  const [x,y]=o.pts[o.pts.length-1],s=Math.max(3,o.size),colors=o.blend
   // The original stamp reached about 1.85 brush widths from its center.
   const radius=6.48*(1-Math.pow(1-t,3)),fall=.52*t*t
   c.save()
@@ -3727,7 +3769,7 @@ function createFreeDraw(){
   if(!window.requestAnimationFrame||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
    fireworkBurst(ctx,o,1);return
   }
-  const [x,y]=o.pts.at(-1),r=Math.ceil(Math.max(o.size,3)*7.6)+2
+  const [x,y]=o.pts[o.pts.length-1],r=Math.ceil(Math.max(o.size,3)*7.6)+2
   const box=o.mirror==='Off'?[Math.floor(x-r),Math.floor(y-r),2*r,2*r]:[0,0,pad.width,pad.height]
   const snapshot=document.createElement('canvas')
   snapshot.width=box[2];snapshot.height=box[3]
@@ -3884,7 +3926,7 @@ function createFreeDraw(){
  }
  function apply(c,o,cachedPart){
   c.save()
-  const [x,y]=o.pts?.[0]||[0,0], [u,v]=o.pts?.at(-1)||[0,0]
+  const [x,y]=o.pts?.[0]||[0,0], [u,v]=o.pts?.[o.pts.length-1]||[0,0]
   c.lineWidth=o.size||1;c.strokeStyle=c.fillStyle=designs.paint(c,o.color||'#192955')
   switch(o.kind){
    case 'raster':{
@@ -4267,7 +4309,9 @@ function createFreeDraw(){
  }
  function items(){
   const list=layers(doc.ops)
-  return list.slice(1+list.findLastIndex(o=>['scene','clear','select'].includes(o.kind))).filter(o=>o.kind==='item')
+  let i=list.length-1
+  while(i>=0&&!['scene','clear','select'].includes(list[i].kind))i--
+  return list.slice(i+1).filter(o=>o.kind==='item')
  }
  function sprite(o){
   if(o.art.flora&&!background(o.art.flora).naturalWidth)return document.createElement('canvas')
@@ -4285,7 +4329,7 @@ function createFreeDraw(){
    drawLetters(t,o.art,...o.art.pts[0],o.fills)
   }else if(previous){
    t.drawImage(previous,0,0)
-   flood(t,...o.fills.at(-1),stickerOutline(o))
+   flood(t,...o.fills[o.fills.length-1],stickerOutline(o))
   }else{
    apply(t,o.art)
    for(const [x,y,color] of o.fills)flood(t,x,y,color,stickerOutline(o))
@@ -4531,7 +4575,7 @@ function createFreeDraw(){
  }
 
  function newItem(op){
-  const [x,y]=op.pts[0],[u,v]=op.pts.at(-1)
+  const [x,y]=op.pts[0],[u,v]=op.pts[op.pts.length-1]
   let width=op.fontSize||op.size*2+34,height=width,cx=x,cy=y
   if(op.kind==='shapes'){
    cx=(x+u)/2;cy=(y+v)/2
@@ -4546,7 +4590,7 @@ function createFreeDraw(){
   }else if(op.label==='Small fir')width=height=width*.66
   const k=640/Math.max(width,height),w=Math.ceil(width*k),h=Math.ceil(height*k)
   const art={...op,w,h,size:op.size*k,fontSize:(op.fontSize||op.size*2+34)*k,
-   pts:[op.pts[0],op.pts.at(-1)].map(([a,b])=>[(a-cx)*k+w/2,(b-cy)*k+h/2])}
+   pts:[op.pts[0],op.pts[op.pts.length-1]].map(([a,b])=>[(a-cx)*k+w/2,(b-cy)*k+h/2])}
   const item={kind:'item',id:nextItemId(),label:op.label,outline:op.outline,art,pts:[[cx,cy]],angle:0,size:width,fills:[]}
   commit(item);selectItem(item)
  }
@@ -4642,7 +4686,7 @@ function createFreeDraw(){
    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1])
    cx=(Math.min(...xs)+Math.max(...xs))/2
    cy=(Math.min(...ys)+Math.max(...ys))/2
-   ends=[points[0],points.at(-1)]
+   ends=[points[0],points[points.length-1]]
   }
   const bounds=points.length?points:ends
   const spanX=2*Math.max(...bounds.map(p=>Math.abs(p[0]-cx)))
@@ -5002,6 +5046,7 @@ function createFreeDraw(){
   const width=(tool==='erase'?rubber:size)*Math.max(.55,doc.w/1250)
   const op={kind:tool,color:ink,medium:instrument,size:width,mirror,effect,pts:[p],label:tool==='text'?caption:tool==='stickers'?stamp:shape}
   if(tool==='pen'&&!effect&&!design&&continuousMedia.has(instrument))op.continuous=true
+  if(op.continuous&&instrument==='Crayons')op.waxGrain=true
   if(tool==='pen'&&!effect&&!design&&instrument==='Highlighters')op.chisel=true
   if(tool==='pen'&&!effect&&!design&&instrument==='Watercolors')op.wash=true
   if(tool==='pen'&&!design&&mergeTools.has(effect))op.merge=data.mergePaint!==false
@@ -5010,7 +5055,7 @@ function createFreeDraw(){
    const near=[]
    for(const prior of pageOps(doc.ops).slice(-32)){
     if(prior.kind!=='pen'||prior.effect!==effect)continue
-    for(const q of prior.pts)if(!near.length||distance(q,near.at(-1))>width*.55)near.push(q)
+    for(const q of prior.pts)if(!near.length||distance(q,near[near.length-1])>width*.55)near.push(q)
    }
    op.links=[];webSources.set(op,near.slice(-320))
   }
@@ -5056,7 +5101,7 @@ function createFreeDraw(){
   if(o.kind==='move'){
    selection.dx=o.dx+p[0]-o.start[0];selection.dy=o.dy+p[1]-o.start[1];preview();return
   }
-  const last=o.pts.at(-1)
+  const last=o.pts[o.pts.length-1]
   if(p[0]===last[0]&&p[1]===last[1])return
   o.pts.push(p)
   if(o.kind==='lasso'){
