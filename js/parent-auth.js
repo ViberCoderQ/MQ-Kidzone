@@ -10,6 +10,7 @@ const ParentAuth = (() => {
   const $ = (id) => document.getElementById(id);
 
   let currentFamily = null; // { id, name } once signed in, else null
+  let settled = false;
   let readyResolve;
   const readyPromise = new Promise((r) => { readyResolve = r; });
   const changeListeners = []; // called with the family id (or null) whenever sign-in state settles
@@ -28,10 +29,17 @@ const ParentAuth = (() => {
   // settings.js's settingsReady.
   function onChange(cb) {
     changeListeners.push(cb);
+    // A saved session may finish restoring before profiles.js or other scripts load.
+    // A settled null also matters so signed-out listeners can finish initialization.
+    if (settled) notifyListener(cb);
+  }
+  function notifyListener(cb) {
+    try { cb(getFamilyId()); } catch (err) { console.error('[ParentAuth] onChange listener failed:', err); }
   }
   function notifyChange() {
+    settled = true;
     readyResolve();
-    changeListeners.forEach((cb) => { try { cb(getFamilyId()); } catch (err) { console.error('[ParentAuth] onChange listener failed:', err); } });
+    changeListeners.forEach(notifyListener);
   }
 
   function showError(message) {
