@@ -190,19 +190,11 @@ const galleryReady = migrateLegacyGalleries().catch((err) => {
   console.error('[Gallery] moving old drawings into the new storage failed:', err);
 });
 
-// IndexedDB keeps large draft histories out of localStorage and off the drawing loop.
+// Keep previously saved drafts readable until the child saves the picture.
 async function loadDrawingState(profileId) {
   const db = await openGalleryDb();
   const state = await idbRequest(db.transaction(DRAWING_STATE).objectStore(DRAWING_STATE).get(profileId));
   return state || { profileId, draft: null, choices: {} };
-}
-
-async function storeDrawingState(profileId, choices, draft) {
-  await writeGalleryProject(async db => {
-    const tx = db.transaction(DRAWING_STATE, 'readwrite');
-    tx.objectStore(DRAWING_STATE).put({ profileId, choices, draft });
-    await txDone(tx);
-  });
 }
 
 // A backgrounded browser can discard a connection without a version change.
@@ -221,6 +213,25 @@ async function writeGalleryProject(write) {
   }
 }
 
+// A long stroke can contain thousands of little coordinate arrays. On retry,
+// store each long stroke as one string without simplifying the brush path.
+function compactDrawingSteps(drawing) {
+  return { ...drawing, ops: drawing.ops.map(op => {
+    if (op.kind !== 'pen' || op.pts?.length < 64 || !Array.isArray(op.pts)) return op;
+    const { pts, ...step } = op;
+    return { ...step, packedPoints: JSON.stringify(pts) };
+  }) };
+}
+
+function openDrawingSteps(drawing) {
+  if (!drawing.ops.some(op => op.packedPoints)) return drawing;
+  return { ...drawing, ops: drawing.ops.map(op => {
+    if (!op.packedPoints) return op;
+    const { packedPoints, ...step } = op;
+    return { ...step, pts: JSON.parse(packedPoints) };
+  }) };
+}
+
 // Keep both writes in a single transaction. Queue edits during the read's
 // success event so the browser cannot commit before the puts are scheduled.
 async function saveDrawingProject(profileId, sourceId, canvas, drawing, state) {
@@ -228,13 +239,16 @@ async function saveDrawingProject(profileId, sourceId, canvas, drawing, state) {
   const id = sourceId || 'a-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);
   if (state.profileId !== profileId) throw new Error('Invalid gallery owner');
   let dataUrl;
-  const smallerPreview = () => {
-    const jpeg = canvas.toDataURL('image/jpeg', .92);
+  const smallerPreview = (quality = .92) => {
+    const jpeg = canvas.toDataURL('image/jpeg', quality);
     if (!jpeg.startsWith('data:image/')) throw new Error('Preview unavailable');
     return jpeg;
   };
   try {
-    dataUrl = canvasToStoredDataUrl(canvas);
+    // Dense patterns such as Grass can make a full-sheet PNG very large.
+    // Only the display image is compressed. Editing and Replay use the original steps.
+    const textured = drawing.ops.some(op => op.design || op.fills?.some(fill => typeof fill[2] === 'object'));
+    dataUrl = textured ? smallerPreview(.95) : canvasToStoredDataUrl(canvas);
     if (!dataUrl.startsWith('data:image/')) dataUrl = smallerPreview();
   } catch (err) {
     if (err.name === 'SecurityError') throw err;
@@ -269,12 +283,12 @@ async function saveDrawingProject(profileId, sourceId, canvas, drawing, state) {
   try {
     return await writeGalleryProject(commit);
   } catch (err) {
-    // Reduce only the displayed preview on quota pressure. Keep the full
-    // editable project and other drafts intact, including Replay.
-    if (err?.name !== 'QuotaExceededError' || !dataUrl.startsWith('data:image/png')) throw err;
-    const jpeg = smallerPreview();
-    if (jpeg.length >= dataUrl.length) throw err;
-    dataUrl = jpeg;
+    // A failed transaction can arrive with only a generic Error on the device.
+    if (err?.message === 'Invalid gallery owner' ||
+        !['QuotaExceededError','UnknownError','AbortError','Error'].includes(err?.name)) throw err;
+    const jpeg = smallerPreview(dataUrl.startsWith('data:image/png') ? .92 : .78);
+    drawing = compactDrawingSteps(drawing);
+    if (jpeg.length < dataUrl.length) dataUrl = jpeg;
     return writeGalleryProject(commit);
   }
 }

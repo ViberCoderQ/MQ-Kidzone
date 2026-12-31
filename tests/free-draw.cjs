@@ -29,7 +29,7 @@ const app = vm.runInNewContext(read('gallery') + `
   canvasToStoredDataUrl = () => 'data:image/png;base64,AA==';
 ` + read('free-draw') + '\nFreeDraw', {
   Image: class { async decode() {} },
-  document, console, structuredClone, db, localStorage: { length: 0 }, getActiveProfile: () => profile
+  document, console, structuredClone, db, getData: () => ({}), setData() {}, localStorage: { length: 0 }, getActiveProfile: () => profile
 });
 const credits = [];
 const options = {
@@ -39,7 +39,7 @@ const options = {
 (async () => {
   const draft = { w: 800, h: 400, ops: [{ kind: 'pen' }] };
   await app.open(options);
-  await session.persist({}, draft);
+  records.set('drawing-statealex', structuredClone({ profileId: profile.id, choices: {}, draft }));
   app.leave();
   const piece = { id: 'first', profileId: profile.id, coinsPaid: true, drawing: draft };
   records.set('artworksfirst', structuredClone(piece));
@@ -50,7 +50,7 @@ const options = {
   assert.equal(records.size, 3);
   await app.open({ ...options, piece });
   session.drawing.ops.push({ kind: 'fill' });
-  await session.persist({}, session.drawing);
+  assert.equal(session.persist, undefined);
   await session.save({}, session.drawing, 1, {});
   session.finish(true);
   assert.deepEqual(credits, [['alex', 'first', 1]]);
@@ -65,7 +65,9 @@ const options = {
     await app.open({ ...options, item });
     assert.equal(session.drawing, null);
     assert.equal(session.image().src, item.src);
-    await session.persist({}, { ...draft, book: item });
+    const choices = records.get('drawing-statealex').choices;
+    choices.bookDrafts ??= {};
+    choices.bookDrafts[item.id] = structuredClone({ ...draft, book: item });
     app.leave();
   }
   await app.open({ ...options, item: giraffe });

@@ -81,7 +81,7 @@ function insideFlash(pad,mask){
  const parent=pad.parentElement
  const previous=parent.querySelector('.inside-flash')
  if(previous&&previous.maskRef===mask)return
- previous?.remove()
+ if(previous){previous.width=previous.height=1;previous.remove()}
  const glow=document.createElement('canvas')
  glow.maskRef=mask;glow.width=pad.width;glow.height=pad.height;glow.className='inside-flash'
  const c=glow.getContext('2d')
@@ -89,7 +89,7 @@ function insideFlash(pad,mask){
  const bounds=pad.getBoundingClientRect(),outer=parent.getBoundingClientRect()
  Object.assign(glow.style,{left:(bounds.left-outer.left)+'px',top:(bounds.top-outer.top)+'px',width:bounds.width+'px',height:bounds.height+'px'})
  parent.append(glow)
- glow.onanimationend=()=>glow.remove()
+ glow.onanimationend=()=>{glow.width=glow.height=1;glow.remove()}
  setTimeout(()=>glow.remove(),650)
 }
 function insideButton(button,on,toggle){
@@ -693,12 +693,12 @@ function createFreeDraw(){
  const $=id=>document.getElementById(id),root=$('freedraw'),pad=$('draw-paper'),area=$('draw-area'),panel=$('draw-panel'),tray=$('draw-colors')
  const button=id=>root.querySelector('[data-act="'+id+'"]')
  const colors=['#e60d51','#f32410','#fb5914','#ff8663','#ffb984','#ffca00','#fff200','#cefa04','#89dd08','#23b827','#008746','#00c5a8','#00eef4','#11bdfa','#075efd','#2527be','#6424cf','#a934e8','#db83ff','#fc37c7','#ff7daf','#8b401d','#311d16','#111111','#727b8f','#cdced3','#ffffff','#ffe2c5','#f4bc93','#d69365','#ab633e','#7f4324','#532c1b','#fff6a4','#ffaec6','#a5f4c0','#8cf5fe','#bdcaff','#debcff','#94162f','#b74b0a','#8e760a','#224d30','#044868','#061a68','#571057','#ddaf35','#536477']
- let session, originalOps, saving=false
+ let session, originalOps, initialOps, saving=false
  let data,doc,ctx,tool='pen',instrument='Crayons',ink=colors[14],size=18,rubber=36,effect='',mirror='Off',stamp='',shape='',caption='',redo=[],gesture,selection,timer,playing=0
  const mergeTools=new Set([...softTools,'Lava','Water','Fire','Frost','Neon','Hollow','3D Tube','Candy','Galaxy'])
  const media=['Crayons','Markers','Colored Pencils','Brushes','Colored Pens',...Object.keys(extraArt).filter(name=>!Object.values(penEffects).includes(name))]
  // Clear and Replace are undoable during editing, but earlier pages are
- // never needed to render the current sheet or resume its draft.
+ // never needed to render the current sheet or save the current picture.
  function pageOps(ops){
   const i=ops.findLastIndex(o=>o.kind==='scene'||o.kind==='clear')
   if(i<0)return ops
@@ -719,28 +719,6 @@ function createFreeDraw(){
  function note(text){
   const n=$('draw-note');clearTimeout(timer);n.hidden=false;n.textContent=text
   timer=setTimeout(()=>n.hidden=true,2100)
- }
- let pending=0
- function autosave(){
-  clearTimeout(pending)
-  pending=setTimeout(()=>{
-   if(gesture||drag||panning||pinch){autosave();return}
-   flush()
-  },350)
- }
- function flush(){if(pending)persist()}
- window.addEventListener('pagehide',flush)
- document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
- function persist(){
-  clearTimeout(pending);pending=0
-  if(!session || saving)return
-  const owner=session
-  const {draft,...choices}=data
-  owner.persist(choices,pageOnly(draft)).then(()=>{
-   if(session!==owner)return
-   button('save').classList.add('auto')
-   setTimeout(()=>button('save').classList.remove('auto'),800)
-  }).catch(()=>{if(session===owner)note('Draft unavailable. Use Save to keep your work.')})
  }
  function make(label,fn,host=panel,cls=''){
   const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;host.append(b);return b
@@ -782,7 +760,7 @@ function createFreeDraw(){
   if(design)design={...design,inks:[design.inks[0],c,design.inks[2]]}
   if(tool==='text')lettering.color=c
   data.recent=[c,...data.recent.filter(x=>x!==c)].slice(0,12)
-  data.ink=c;autosave()
+  data.ink=c
   if(tool==='match'||tool==='erase'||tool==='lasso'||tool==='moveItem')tool='pen'
   close();paintTray();active()
  }
@@ -1048,7 +1026,7 @@ function createFreeDraw(){
   if(magic){
    const bar=document.createElement('div')
    bar.className='merge-bar'
-   const toggle=make('',()=>{data.mergePaint=data.mergePaint===false;refresh();autosave()},bar,'merge-toggle')
+   const toggle=make('',()=>{data.mergePaint=data.mergePaint===false;refresh()},bar,'merge-toggle')
    const hint=document.createElement('span')
    hint.textContent=Array.from(mergeTools).join(', ')
    toggle.title=hint.textContent;tabs.append(bar)
@@ -1178,7 +1156,7 @@ function createFreeDraw(){
   const star=make('',()=>{
    const c=sample.value
    data.favorites=data.favorites.includes(c)?data.favorites.filter(x=>x!==c):[c,...data.favorites]
-   persist();refresh()
+   refresh()
   },row)
   make('Use Color',()=>color(sample.value),row,'primary')
   let hue,sat
@@ -1317,6 +1295,8 @@ function createFreeDraw(){
     const t=bucketTile.getContext('2d',{willReadFrequently:true})
     t.translate(-x0,-y0);t.fillStyle=paint;t.fillRect(x0,y0,width,height)
     sample=t.getImageData(0,0,width,height).data
+    // The pixel copy is independent. Don't retain a second full sheet between fills.
+    bucketTile.width=bucketTile.height=1
    }
    // Replace only the old background contribution in each mixed pixel.
    for(const i of edges){
@@ -1644,7 +1624,6 @@ function createFreeDraw(){
     const option=make(label,()=>{
      if(style===label)return
      data.stickerStyle=label
-     persist()
      stickerPicker(key)
      panel.querySelector('.sticker-style [aria-pressed=true]').focus({preventScroll:true})
     },toggle)
@@ -3422,9 +3401,6 @@ function createFreeDraw(){
   else if(c.canvas.parentElement?.classList.contains('playing'))c.canvas.after(sheet)
  }
  function assisted(){return doc.book?data.bookInside!==false:!!data.stayInside}
- // The parent provides only the current page's draft.
- function storeDraft(value){data.draft=value}
-
  // A previously saved flat PNG can be the bottom layer of a new document.
  let imported=null
  function raster(op){
@@ -3516,6 +3492,7 @@ function createFreeDraw(){
     rebuild(source,{...doc,ops:visible.filter(o=>!painted(o))})
    }
    boundaryPage=source.getImageData(0,0,doc.w,doc.h)
+   if(source!==ctx)source.canvas.width=source.canvas.height=1
    boundaryPage.frame=sceneFrame(visible[0],doc.w,doc.h)
    const wall=bookLayers.get(ctx)?.wall
    if(wall){
@@ -3523,19 +3500,24 @@ function createFreeDraw(){
     for(let i=0;i<wall.length;i++)if(wall[i])pixels[i]=0xff000000
    }
   }
-  if(boundaryPage.region&&insidePoint(boundaryPage.region,p)){
-   op.inside=boundaryPage.region
+  // Reuse the same outline when the child alternates between painted regions.
+  const regions=boundaryPage.regions??=[]
+  const region=regions.find(mask=>insidePoint(mask,p))
+  if(region){
+   op.inside=region
    insideFlash(pad,op.inside)
    return
   }
   const runs=enclosedRuns(boundaryPage,...p,boundaryPage.frame)
   if(runs){
-   boundaryPage.region=op.inside={runs,x:0,y:0,k:1}
+   op.inside={runs,x:0,y:0,k:1}
+   regions.unshift(op.inside)
+   if(regions.length>8)regions.pop()
    insideFlash(pad,op.inside)
   }
  }
  function changed(){
-  storeDraft(doc);active();autosave()
+  active()
  }
  function commit(op,paint=true){
   if(!op.inside&&!op.printAssist)boundaryPage=null
@@ -3566,6 +3548,7 @@ function createFreeDraw(){
   const scale=Math.min(w/cw,h/ch)
   const mapX=x=>(x-oldW/2)*scale+w/2,mapY=y=>(y-oldH/2)*scale+h/2
   if(doc.printUnit)doc.printUnit*=scale
+  const resizedMasks=new Map()
   for(const op of [...doc.ops,...redo,selection,gesture]){
    if(op?.design){
     const p=op.design
@@ -3573,7 +3556,8 @@ function createFreeDraw(){
    }
    if(op?.inside){
     const m=op.inside
-    op.inside={runs:m.runs,x:mapX(m.x),y:mapY(m.y),k:m.k*scale}
+    if(!resizedMasks.has(m))resizedMasks.set(m,{runs:m.runs,x:mapX(m.x),y:mapY(m.y),k:m.k*scale})
+    op.inside=resizedMasks.get(m)
    }
    if(op?.kind==='raster'){op.w*=scale;op.h*=scale}
    if(op?.illustrated){
@@ -3608,8 +3592,8 @@ function createFreeDraw(){
   root.hidden=false
   root.inert=false
   const item=options.item
-  data={favorites:[],recent:[],...options.choices,draft:options.drawing}
-  originalOps=new Set(options.fromGallery?data.draft?.ops:[])
+  data={favorites:[],recent:[],...options.choices}
+  originalOps=new Set(options.fromGallery?options.drawing?.ops:[])
   instrument='Crayons';size=18;rubber=36;stamp=shape=''
   imported=null
   const book=item?{id:item.id,name:item.name}:null
@@ -3619,12 +3603,12 @@ function createFreeDraw(){
   const backLabel=book?'Back to pages':'Back to Coloring'
   button('back').setAttribute('aria-label',backLabel);button('back').title=backLabel
   pad.setAttribute('aria-label',book?'Coloring Book - '+book.name:'Free Draw canvas')
-  const current=pageOnly(data.draft)
-  if(current!==data.draft){storeDraft(current);autosave()}
+  const current=pageOnly(options.drawing)
+  initialOps=current?.ops.slice()||[]
   doc=current||{w:900,h:600,ops:[],book}
   lettering={face:'Bubble',style:'Outline'};caption=''
   insideButton(lockButton,assisted(),on=>{
-   close();data[book?'bookInside':'stayInside']=on;persist()
+   close();data[book?'bookInside':'stayInside']=on
    note(on?'Stay Inside on':'Stay Inside off')
   });close();playing++;gesture=selection=null;redo=[]
   design=null;tool='pen';if(effect)instrument='Crayons';effect='';mirror='Off';ink=data.ink||colors[14]
@@ -4445,6 +4429,14 @@ function createFreeDraw(){
   if(op.kind==='lasso')selectArea(op.pts)
   else{base=null;commit(op,false)}
  }
+ // Release backing stores before encoding, even if the browser delays collection.
+ function releaseBuffers(){
+  for(const canvas of [cachedScene?.canvas,staging,paintMask,paintTile,paintBase,hollowLayer,warpTile,bucketTile]){
+   if(canvas)canvas.width=canvas.height=1
+  }
+  paintLast=paintScratch=boundaryPage=cachedScene=staging=null
+  paintMask=paintTile=paintBase=hollowLayer=warpTile=bucketTile=null
+ }
  function savePreview(page){
   if(!page.book)return pad
   const preview=document.createElement('canvas')
@@ -4472,7 +4464,8 @@ function createFreeDraw(){
   }
   menu('Your picture is still open')
   const message=document.createElement('p')
-  message.textContent=messages[error?.message]||messages[reason]||'Gallery save failed ('+reason+').'
+  message.textContent=(messages[error?.message]||messages[reason]||'The Gallery could not save this picture ('+reason+').')+
+   ' Download a copy before leaving or you will lose your changes.'
   panel.append(message)
   const box=options()
   make('Try again',()=>{close();saveDrawing()},box,'primary')
@@ -4499,20 +4492,18 @@ function createFreeDraw(){
   const edits=page.ops.filter(o=>!originalOps.has(o)&&
     !['raster','scene','clear'].includes(o.kind)&&!o.remove&&!o.order).length
   const owner=session
-  saving=true;root.inert=true;clearTimeout(pending);pending=0
+  saving=true;root.inert=true
   try{
-   const {draft,...choices}=data
+   const choices=data
    // The visible canvas already has the scene. Release scratch buffers before
-   // encoding its PNG and cloning the editable project into device storage.
-   if(cachedScene)cachedScene.canvas.width=cachedScene.canvas.height=1
-   if(staging)staging.width=staging.height=1
-   staging=boundaryPage=cachedScene=null
+   // encoding its preview and cloning the editable project into device storage.
+   releaseBuffers()
    const preview=savePreview(page)
    try{await owner.save(preview,page,edits,choices)}
    finally{if(preview!==pad)preview.width=preview.height=1}
   }catch(error){
    console.error('[Free Draw] save failed',error)
-   if(session===owner){saveProblem(error,page);autosave()}
+   if(session===owner){saveProblem(error,page)}
    return
   }finally{saving=false;root.inert=false}
   if(session===owner){stop();owner.finish(true)}
@@ -4520,8 +4511,24 @@ function createFreeDraw(){
  const actions={
   back:(library=false)=>{
    if(!session||saving)return
-   if(session.fromGallery&&pendingEdits()&&!confirm('Go back without saving these changes?'))return
-   const owner=session;stop();owner.finish(false,library===true)
+   const owner=session
+   const leave=()=>{
+    if(session!==owner||saving)return
+    owner.preferences?.(data)
+    stop();owner.finish(false,library===true)
+   }
+   if(!pendingEdits())return leave()
+   const hasPicture=pageOnly(doc).ops.length>0
+   menu(hasPicture?'Save your picture before leaving?':'Leave this empty page?')
+   const box=options()
+   function choice(icon,label,fn,style){
+    const b=make(icon+' '+label,fn,box,style)
+    b.setAttribute('aria-label',label)
+    if(owner.voice)b.append(owner.voice(label))
+   }
+   if(hasPicture)choice('\u{1F4BE}','Save',()=>{close();saveDrawing()},'primary')
+   choice('\u{1F3A8}','Keep drawing',close)
+   choice('\u{1F6AA}','Leave without saving',leave)
   },
   library:()=>actions.back(true),
   colors:()=>colorMenu(),
@@ -4585,18 +4592,18 @@ function createFreeDraw(){
   button(id).onclick=()=>{if(gesture)return;settleEffect();setPan(false);if(selected&&id!=='size'&&!(id==='text'&&selected.art.kind==='text'))deselect();if(selection)finishSelection(true);if(id!=='size')close();fn()}
  }
  function pendingEdits(){
-  return doc.ops.length!==originalOps.size || doc.ops.some(op=>!originalOps.has(op))
+  return doc.ops.length!==initialOps.length || doc.ops.some((op,i)=>op!==initialOps[i])
  }
  function stop(){
   if(!session)return
   settleEffect();releaseStroke()
   if(ctx){restores.delete(ctx);bookLayers.delete(ctx)}
   lines.hidden=true
-  staging=boundaryPage=cachedScene=null;deselect();resetView()
-  flush()
+  lines.width=lines.height=1;deselect();resetView()
+  redo=[];releaseBuffers()
   playing++;close();gesture=selection=base=part=null
   $('draw-note').hidden=true
-  root.hidden=true;session=doc=data=originalOps=imported=null
+  root.hidden=true;session=doc=data=originalOps=initialOps=imported=null
   pad.width=pad.height=1
  }
  // Animate only the selected gallery card. Use the visible parent document

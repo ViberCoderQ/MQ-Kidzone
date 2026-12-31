@@ -506,10 +506,12 @@ function createDesigns(){
  }
  function sample(spec,roller=false,preview=false){
   const el=document.createElement('canvas'),c=el.getContext('2d')
-  el.width=roller?144:preview?384:216;el.height=roller?176:preview?288:112
+  // The picker retains all 55 previews. Keep the same crop at a quarter of the pixels.
+  el.width=roller?144:preview?192:216;el.height=roller?176:preview?144:112
+  if(preview)c.scale(.5,.5)
   el.className=roller?'print-roller':'print-swatch';el.setAttribute('aria-hidden','true')
   const style=paint(c,{...spec,period:spec.period*(roller ? .92 : 1.42)})
-  if(!roller){c.fillStyle=style;c.fillRect(0,0,el.width,el.height);return el}
+  if(!roller){c.fillStyle=style;c.fillRect(0,0,preview?384:el.width,preview?288:el.height);return el}
   c.lineCap=c.lineJoin='round'
   function path(d,col,width=0){
    const p=new Path2D(d)

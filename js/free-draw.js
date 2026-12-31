@@ -19,7 +19,7 @@ const FreeDraw = (() => {
             else fail();
           } catch { fail(); }
         };
-        frame.src = 'assets/free-draw/index.html?v=4';
+        frame.src = 'assets/free-draw/index.html?v=6';
       });
     }
     return loading;
@@ -27,7 +27,7 @@ const FreeDraw = (() => {
 
   async function drawingFor(piece, state) {
     if (!piece) return state.draft;
-    if (piece.drawing) return structuredClone(piece.drawing);
+    if (piece.drawing) return openDrawingSteps(structuredClone(piece.drawing));
     // Previously saved Free Draw pictures contain only pixels. Retain them
     // as a centered bottom layer underneath new, editable marks.
     if (!piece.dataUrl.startsWith('data:image/')) throw new Error('Invalid drawing');
@@ -58,14 +58,13 @@ const FreeDraw = (() => {
       const [api, stored, image] = await Promise.all([editor(), loadDrawingState(profile.id), pageImage(item)]);
       const { bookDrafts = {}, ...preferences } = stored.choices;
       const state = { draft: item ? bookDrafts[item.id] ?? null : stored.draft };
-      function project(choices, draft) {
+      const prefsKey = 'family-app.drawing-preferences.' + profile.id;
+      Object.assign(preferences, getData(prefsKey, {}));
+      function project(choices) {
         const pages = { ...bookDrafts };
-        if (item && !piece) {
-          if (draft?.ops.length) pages[item.id] = draft;
-          else delete pages[item.id];
-        }
+        if (item && !piece) delete pages[item.id];
         return { profileId: profile.id, choices: { ...choices, bookDrafts: pages },
-          draft: item || piece ? stored.draft : draft };
+          draft: item || piece ? stored.draft : null };
       }
       const drawing = await drawingFor(piece, state);
       if (!current() || !previous?.classList.contains('active')) return;
@@ -73,15 +72,13 @@ const FreeDraw = (() => {
       show();
       api.start({
         choices: preferences, item, image: () => image, drawing, fromGallery: !!piece,
-        persist(choices, draft) {
-          // Gallery edits must never replace the child's unfinished blank-sheet project.
-          const next = project(choices, draft);
-          return storeDrawingState(profile.id, next.choices, next.draft);
-        },
+        voice: label => Voice.button(label),
+        preferences: choices => setData(prefsKey, choices),
         async save(canvas, page, edits, choices) {
           if (!current() || active !== api) throw new Error('Profile changed');
           const saved = await saveDrawingProject(profile.id, sourceId, canvas, page,
-            project(choices, null));
+            project(choices));
+          setData(prefsKey, choices);
           if (current() && edits > 0) {
             try { await reward(profile, saved, edits); }
             catch (err) { console.error('[Free Draw] reward failed', err); }
@@ -115,7 +112,7 @@ const FreeDraw = (() => {
       if (stopped) return;
       picture.classList.add('playing');
       picture.append(canvas);
-      cancel = api.replay(canvas, drawing, done, image);
+      cancel = api.replay(canvas, openDrawingSteps(drawing), done, image);
     }).catch(err => {
       console.error('[Free Draw] replay failed', err);
       if (!stopped) done();
